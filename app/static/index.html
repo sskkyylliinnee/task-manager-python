@@ -1,1 +1,188 @@
-<!doctype html><html lang="ru"><title>Планер</title><a href="/docs">Открыть REST API</a></html>
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Планер · Мои задачи</title>
+    <link rel="icon" href="/static/mark.svg" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <aside id="side">
+      <div class="brand">
+        <img src="/static/mark.svg" alt="" width="34" />Планер<button
+          class="mini mobile"
+          data-icon="close"
+          aria-label="Закрыть меню"
+          id="hide"
+        ></button>
+      </div>
+      <nav aria-label="Задачи">
+        <button data-view="all" class="selected" data-icon="grid">
+          Все задачи<b id="total"></b>
+        </button>
+        <button data-view="today" data-icon="calendar">Сегодня<b id="due_today"></b></button>
+        <button data-view="overdue" data-icon="clock">Просрочено<b id="overdue"></b></button>
+        <button data-view="done" data-icon="check">Выполнено<b id="done"></b></button>
+      </nav>
+      <div class="caption">
+        Проекты<button
+          class="mini"
+          id="new-project"
+          aria-label="Создать проект"
+          data-icon="plus"
+        ></button>
+      </div>
+      <nav id="projects" aria-label="Проекты"></nav>
+      <div class="spacer"></div>
+      <section class="progress">
+        <svg viewBox="0 0 196 80" aria-hidden="true">
+          <path
+            d="M-5 60 Q30 21 51 49 C75 79 27 76 48 53 S96 55 124 29"
+            fill="none"
+            stroke="#9588ea"
+            stroke-width="1.7"
+            stroke-dasharray="4 5"
+            stroke-linecap="round"
+          />
+          <path fill="#8674fa" d="M97 22L167 4 144 57 130 34Z" />
+          <path fill="#5842da" d="M118 33L167 4 130 38 119 50Z" />
+          <path fill="#392ba5" d="M119 50L130 35 135 41Z" />
+          <path fill="#b9acff" d="M97 22L167 4 118 33Z" />
+          <path
+            fill="#a699ff"
+            d="M72 12l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM175 45l1 4 4 1-4 1-1 4-1-4-4-1 4-1z"
+          />
+        </svg>
+        <div>Общий прогресс<strong id="percent"></strong></div>
+        <progress id="bar" max="100" value="0"></progress>
+        <small id="summary"></small>
+      </section>
+      <a class="doc" href="/docs" target="_blank" rel="noopener" data-icon="book"
+        >Документация API</a
+      >
+    </aside>
+    <button id="shade" aria-label="Скрыть меню"></button>
+    <main>
+      <header>
+        <button class="mobile mini" id="show" data-icon="menu" aria-label="Открыть меню"></button>
+        <div class="search" data-icon="search">
+          <input
+            id="q"
+            type="search"
+            placeholder="Поиск задач"
+            aria-label="Поиск задач"
+            maxlength="160"
+          /><kbd>/</kbd>
+        </div>
+        <div class="date" data-icon="calendar"><span id="date"></span></div>
+      </header>
+      <div class="content">
+        <div class="headline">
+          <h1 id="heading">Все задачи</h1>
+          <button class="primary" id="new-task" data-icon="plus">Новая задача</button>
+        </div>
+        <div class="toolbar">
+          <button id="board" class="active" data-icon="columns" aria-pressed="true">Доска</button>
+          <button id="list" data-icon="list" aria-pressed="false">Список</button>
+          <label class="filter" data-icon="filter"
+            ><select id="priority" aria-label="Приоритет">
+              <option value="">Все приоритеты</option>
+              <option value="high">Высокий</option>
+              <option value="medium">Средний</option>
+              <option value="low">Низкий</option>
+            </select></label
+          >
+        </div>
+        <div id="notice" role="alert" hidden></div>
+        <div id="tasks" aria-live="polite"></div>
+      </div>
+    </main>
+
+    <dialog id="editor" aria-labelledby="dialog-title">
+      <form id="task-form">
+        <h2 id="dialog-title"></h2>
+        <label
+          >Название<input
+            name="title"
+            placeholder="Что нужно сделать?"
+            required
+            maxlength="160"
+            autofocus
+        /></label>
+        <label
+          >Описание<textarea
+            name="description"
+            rows="3"
+            placeholder="Уточните детали"
+            maxlength="3000"
+          ></textarea>
+        </label>
+        <div class="grid">
+          <label
+            >Статус<select name="status">
+              <option value="todo">К выполнению</option>
+              <option value="doing">В работе</option>
+              <option value="done">Выполнено</option>
+            </select></label
+          >
+          <label
+            >Приоритет<select name="priority">
+              <option value="high">Высокий</option>
+              <option value="medium" selected>Средний</option>
+              <option value="low">Низкий</option>
+            </select></label
+          >
+          <label>Проект<select name="project_id" id="project-select"></select></label>
+          <label>Срок<input name="due_date" type="date" min="0001-01-01" max="9999-12-31" /></label>
+        </div>
+        <p class="error" role="alert"></p>
+        <footer>
+          <button type="button" class="danger" id="remove" data-icon="trash">Удалить</button>
+          <button type="button" class="cancel">Отмена</button
+          ><button class="primary">Сохранить</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="project-editor" aria-labelledby="p-title">
+      <form id="project-form">
+        <h2 id="p-title">Новый проект</h2>
+        <label
+          >Название<input
+            name="name"
+            required
+            maxlength="48"
+            autofocus
+            placeholder="Например, учёба"
+        /></label>
+        <label
+          >Цвет<select name="color">
+            <option value="purple">Фиолетовый</option>
+            <option value="blue">Синий</option>
+            <option value="green">Зелёный</option>
+            <option value="orange">Оранжевый</option>
+            <option value="pink">Розовый</option>
+          </select></label
+        >
+        <p class="error" role="alert"></p>
+        <footer>
+          <button type="button" class="cancel">Отмена</button
+          ><button class="primary">Создать</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <form id="delete-form">
+        <h2 id="confirm-title">Удалить задачу?</h2>
+        <p id="delete-name"></p>
+        <p class="error" role="alert"></p>
+        <footer>
+          <button type="button" class="cancel">Отмена</button
+          ><button class="primary red">Удалить</button>
+        </footer>
+      </form>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
