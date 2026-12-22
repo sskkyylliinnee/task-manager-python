@@ -36,8 +36,30 @@ jobs:
       - run: python -m app.seed && python -m app.seed
       - run: alembic downgrade base && alembic upgrade head
 
-  release:
+  windows:
     needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-windows.txt
+      - run: python build_windows.py
+      - run: Rename-Item -LiteralPath 'dist/Планер.exe' -NewName 'Planner.exe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-windows
+          path: dist/Planner.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: windows
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -54,12 +76,15 @@ jobs:
           docker compose exec -T web python -m app.seed
           curl -fsS http://127.0.0.1:8000/api/stats
           docker save task-manager-python:latest | gzip > planner-image.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-windows
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" planner-image.tar.gz \
+          gh release create "build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" planner-image.tar.gz Planner.exe \
             --target "$GITHUB_SHA" --title "Планер · сборка $GITHUB_RUN_NUMBER" \
-            --notes "Образ для linux/amd64. Инструкции по запуску и миграциям находятся в README."
+            --notes "Planner.exe для Windows x64 и Docker-образ для linux/amd64. Инструкции по запуску находятся в README."
       - if: always()
         run: docker compose down -v

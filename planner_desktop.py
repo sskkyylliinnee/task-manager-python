@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import time
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -39,17 +40,18 @@ def unpack_postgres(archive: Path, destination: Path):
         package.extractall(destination, filter="data")
 
 
-def install_postgres(home: Path) -> Path:
+def install_postgres(home: Path, archive: Path | None = None) -> Path:
     target = home / PG_PACKAGE
     if not target.is_dir():
-        print("Загрузка PostgreSQL 17 для Windows x64…")
         with tempfile.TemporaryDirectory(dir=home) as tmp:
-            archive = Path(tmp) / "postgres.tgz"
-            with requests.get(PG_URL, stream=True, timeout=60) as response:
-                response.raise_for_status()
-                with archive.open("wb") as file:
-                    for part in response.iter_content(1024 * 1024):
-                        file.write(part)
+            if archive is None:
+                print("Загрузка PostgreSQL 17 для Windows x64…")
+                archive = Path(tmp) / "postgres.tgz"
+                with requests.get(PG_URL, stream=True, timeout=60) as response:
+                    response.raise_for_status()
+                    with archive.open("wb") as file:
+                        for part in response.iter_content(1024 * 1024):
+                            file.write(part)
             unpack_postgres(archive, Path(tmp))
             (Path(tmp) / "package" / "native").rename(target)
     return target / "bin"
@@ -130,11 +132,12 @@ def main():
         print("Планер остановлен.", flush=True)
 
 
-def launch(home, bin_dir, stop_requested):
+@contextmanager
+def local_database(home: Path, bin_dir: Path):
+    """Останавливаем только наш экземпляр PostgreSQL, включая выход по ошибке."""
     data = home / "planner-desktop-db"
     password_file = home / "planner-desktop.pass"
     log = home / "planner-desktop.log"
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
     ctl = [bin_dir / "pg_ctl.exe", "-D", data]
     if (
         postgres_pid(data)
@@ -146,13 +149,6 @@ def launch(home, bin_dir, stop_requested):
         raise SystemExit("База уже запущена. Проверьте другое окно Планера.")
     if (data / "PG_VERSION").exists() and not password_file.is_file():
         raise SystemExit(f"Восстановите файл с паролем из резервной копии: {password_file}")
-    http_port = 8000
-    with socket.socket() as s:
-        try:
-            s.bind(("127.0.0.1", http_port))
-        except OSError:
-            http_port = port()
-    url = f"http://127.0.0.1:{http_port}/"
     if not (data / "PG_VERSION").exists():
         if not password_file.exists():
             password_file.write_text(secrets.token_hex(24), encoding="ascii")
@@ -168,8 +164,6 @@ def launch(home, bin_dir, stop_requested):
             "UTF8",
             "--locale=C",
         )
-    if stop_requested():
-        return
     db_port = port()
     # PostgreSQL работает отдельно от консоли, чтобы остановкой управлял pg_ctl.
     run(
@@ -182,10 +176,7 @@ def launch(home, bin_dir, stop_requested):
         "start",
     )
     started_pid = postgres_pid(data)
-    web = None
     try:
-        if stop_requested():
-            return
         password = password_file.read_text(encoding="ascii").strip()
         with psycopg.connect(
             host="127.0.0.1",
@@ -198,7 +189,26 @@ def launch(home, bin_dir, stop_requested):
         ) as db:
             if db.execute("SELECT 1 FROM pg_database WHERE datname='planner'").fetchone() is None:
                 db.execute("CREATE DATABASE planner")
-        env["DATABASE_URL"] = f"postgresql+psycopg://planner:{password}@127.0.0.1:{db_port}/planner"
+        yield f"postgresql+psycopg://planner:{password}@127.0.0.1:{db_port}/planner"
+    finally:
+        stop_database(ctl, data, started_pid)
+
+
+def launch(home, bin_dir, stop_requested):
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    http_port = 8000
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", http_port))
+        except OSError:
+            http_port = port()
+    url = f"http://127.0.0.1:{http_port}/"
+    if stop_requested():
+        return
+    with local_database(home, bin_dir) as url_db:
+        if stop_requested():
+            return
+        env["DATABASE_URL"] = url_db
         run(
             sys.executable,
             "-m",
@@ -207,7 +217,7 @@ def launch(home, bin_dir, stop_requested):
             "head",
             env=env,
         )
-        marker = data / "demo.done"
+        marker = home / "planner-desktop-db" / "demo.done"
         if not marker.exists():
             run(
                 sys.executable,
@@ -218,47 +228,46 @@ def launch(home, bin_dir, stop_requested):
             marker.touch()
         if stop_requested():
             return
-        web = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "app.main:app",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(http_port),
-                "--no-access-log",
-            ],
-            env=env,
-        )
-        with requests.Session() as client:
-            client.trust_env = False
-            for _ in range(90):
-                if stop_requested():
-                    return
-                if web.poll() is not None:
-                    raise SystemExit("Сервер неожиданно завершил работу.")
-                try:
-                    r = client.get(url + "health", timeout=1)
-                    r.raise_for_status()
-                    print("Планер доступен по адресу", url, flush=True)
-                    break
-                except requests.RequestException:
-                    time.sleep(0.4)
-            else:
-                raise SystemExit("Сервер не ответил вовремя.")
-        if "--verify" in sys.argv or stop_requested():
-            return
-        print("Планер запущен. Для остановки нажмите Ctrl+C в этом окне.", flush=True)
-        webbrowser.open_new_tab(url)
-        while not stop_requested() and web.poll() is None:
-            time.sleep(0.2)
-    finally:
+        web = None
         try:
-            stop_web(web, stop_requested())
+            web = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "app.main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(http_port),
+                    "--no-access-log",
+                ],
+                env=env,
+            )
+            with requests.Session() as client:
+                client.trust_env = False
+                for _ in range(90):
+                    if stop_requested():
+                        return
+                    if web.poll() is not None:
+                        raise SystemExit("Сервер неожиданно завершил работу.")
+                    try:
+                        r = client.get(url + "health", timeout=1)
+                        r.raise_for_status()
+                        print("Планер доступен по адресу", url, flush=True)
+                        break
+                    except requests.RequestException:
+                        time.sleep(0.4)
+                else:
+                    raise SystemExit("Сервер не ответил вовремя.")
+            if "--verify" in sys.argv or stop_requested():
+                return
+            print("Планер запущен. Для остановки нажмите Ctrl+C в этом окне.", flush=True)
+            webbrowser.open_new_tab(url)
+            while not stop_requested() and web.poll() is None:
+                time.sleep(0.2)
         finally:
-            stop_database(ctl, data, started_pid)
+            stop_web(web, stop_requested())
 
 
 if __name__ == "__main__":

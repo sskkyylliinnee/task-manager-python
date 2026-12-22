@@ -21,3 +21,8 @@ exports/
 /.planner/
 /planner-desktop-db/
 *.pass
+
+/build/
+/dist/
+/Планер.exe
+/Планер.spec
