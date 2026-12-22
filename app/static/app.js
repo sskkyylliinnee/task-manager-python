@@ -2,6 +2,12 @@
 
 const $ = (id) => document.getElementById(id);
 const icons = {
+  archive: "M3 4h18v5H3z M5 9v11h14V9 M10 13h4",
+  settings:
+    "M3 7h3m4 0h11 M3 17h11m4 0h3 M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+  moon: "M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z",
+  restore: "M4 10a8.5 8.5 0 1 1 1 7 M4 4v6h6",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   columns: "M3 4h18v16H3z M9 4v16 M15 4v16",
   calendar: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2z M7 3v4 M17 3v4 M3 10h18",
@@ -33,8 +39,17 @@ document.querySelectorAll("[data-icon]").forEach((el) => el.prepend(icon(el.data
 
 const labels = { todo: "К выполнению", doing: "В работе", done: "Выполнено" };
 const priorities = { high: "Высокий", medium: "Средний", low: "Низкий" };
-const state = { view: "all", mode: "board", projects: [], today: "", editing: null };
+const state = {
+  view: "all",
+  mode: "board",
+  projects: [],
+  today: "",
+  editing: null,
+  preferences: null,
+  dragging: null,
+};
 let revision = 0,
+  archiveTimer,
   toastTimer,
   searchTimer;
 
@@ -88,7 +103,14 @@ function dateText(date) {
 }
 function displayStats(stats) {
   state.today = stats.today;
-  for (const key of ["total", "done", "due_today", "overdue"]) $(key).textContent = stats[key];
+  clearTimeout(archiveTimer);
+  if (stats.next_archive_in !== null) {
+    // Браузер ограничивает длительность таймера. Для дальних сроков сверяемся раз в сутки.
+    const ms = Math.min(86400000, stats.next_archive_in * 1000 + 100);
+    archiveTimer = setTimeout(refresh, ms);
+  }
+  for (const key of ["total", "done", "due_today", "overdue", "archived"])
+    $(key).textContent = stats[key];
   $("date").textContent = new Date(stats.today + "T12:00").toLocaleDateString("ru-RU", {
     weekday: "long",
     day: "numeric",
@@ -120,6 +142,9 @@ async function loadProjects() {
 }
 function navigate(view, title) {
   state.view = view;
+  const archive = view === "archive";
+  $("new-task").hidden = $("board").hidden = $("list").hidden = archive;
+  $("archive-note").hidden = !archive;
   $("heading").textContent = title;
   document
     .querySelectorAll("[data-view]")
@@ -131,6 +156,7 @@ function navigate(view, title) {
 }
 function params(status, offset) {
   const p = new URLSearchParams({ limit: 12, offset });
+  if (state.view === "archive") p.set("scope", "archive");
   if (status) p.set("status", status);
   if (state.view === "done") p.set("status", "done");
   if (["today", "overdue"].includes(state.view)) p.set("due", state.view);
@@ -161,34 +187,52 @@ function card(task) {
   status.setAttribute("aria-label", "Статус задачи «" + task.title + "»");
   for (const [key, label] of Object.entries(labels)) status.add(new Option(label, key));
   status.value = task.status;
-  status.onchange = () => move(task.id, status.value);
+  status.onchange = () => move(task, status.value);
   const quick = button(
     "",
     "quick",
-    () => move(task.id, task.status === "done" ? "todo" : "done"),
+    () => move(task, task.status === "done" ? "todo" : "done"),
     "check",
   );
   quick.title = task.status === "done" ? "Вернуть к выполнению" : "Завершить";
   quick.setAttribute("aria-label", quick.title);
-  item.append(badge, edit, title, desc, foot, status, quick);
+  item.append(badge, edit, title, desc, foot);
+  if (state.view === "archive") {
+    const restore = button("Вернуть", "status restore", () => move(task, "todo"), "restore");
+    restore.title = "Вернуть к выполнению";
+    const mark = icon("archive");
+    mark.classList.add("archive-mark");
+    item.append(mark, restore);
+    timing.textContent = new Date(task.archive_at).toLocaleDateString("ru-RU");
+    timing.title = "Дата переноса в архив";
+    timing.prepend(icon("calendar"));
+  } else {
+    item.append(status, quick);
+  }
   item.onclick = (e) => {
     if (!e.target.closest("button,select")) openTask(task);
   };
-  if (state.mode === "board") {
+  if (state.mode === "board" && state.view !== "archive") {
     item.draggable = true;
     item.ondragstart = (e) => {
+      state.dragging = task;
       e.dataTransfer.setData("application/x-task", String(task.id));
       e.dataTransfer.effectAllowed = "move";
     };
-    item.ondragend = () =>
+    item.ondragend = () => {
+      state.dragging = null;
       document.querySelectorAll(".target").forEach((n) => n.classList.remove("target"));
+    };
   }
   return item;
 }
-async function move(id, status) {
+async function move(task, status) {
+  if (task.status === status) return;
   try {
-    await request("tasks/" + id, "PATCH", { status });
-    toast("Новый статус — " + labels[status]);
+    await request("tasks/" + task.id, "PATCH", { status });
+    toast(
+      state.view === "archive" ? "Задача возвращена на доску" : "Новый статус — " + labels[status],
+    );
     await refresh();
   } catch (error) {
     report(error);
@@ -204,7 +248,7 @@ function column(status, page, version) {
     heading.append(el("b", "", page.total), add);
     section.append(heading);
     section.ondragover = (e) => {
-      if (!e.dataTransfer.types.includes("application/x-task")) return;
+      if (!state.dragging || state.dragging.status === status) return;
       e.preventDefault();
       section.classList.add("target");
     };
@@ -215,7 +259,9 @@ function column(status, page, version) {
       e.preventDefault();
       section.classList.remove("target");
       const id = Number(e.dataTransfer.getData("application/x-task"));
-      if (id) move(id, status);
+      const task = state.dragging;
+      state.dragging = null;
+      if (task && task.id === id) move(task, status);
     };
   }
   const cards = el("div", "cards");
@@ -236,7 +282,10 @@ function column(status, page, version) {
   }
   append(page);
   section.append(cards, more);
-  if (!page.total) section.append(el("p", "empty", "Нет задач"));
+  if (!page.total) {
+    const emptyArchive = state.view === "archive" && !$("q").value && !$("priority").value;
+    section.append(el("p", "empty", emptyArchive ? "В архиве пока нет задач" : "Нет задач"));
+  }
   if (status && state.view !== "overdue") {
     section.append(button("Добавить задачу", "add", () => openTask(null, status), "plus"));
   }
@@ -245,8 +294,9 @@ function column(status, page, version) {
 async function refresh() {
   const version = ++revision;
   $("notice").hidden = true;
+  const archive = state.view === "archive";
   const statuses =
-    state.mode === "list"
+    archive || state.mode === "list"
       ? [""]
       : state.view === "done"
         ? ["done"]
@@ -260,7 +310,7 @@ async function refresh() {
     ]);
     if (version !== revision) return;
     displayStats(stats);
-    $("tasks").className = state.mode;
+    $("tasks").className = archive ? "list archive" : state.mode;
     $("tasks").replaceChildren(...statuses.map((s, i) => column(s, pages[i], version)));
   } catch (error) {
     if (version === revision) report(error);
@@ -273,6 +323,15 @@ function openTask(task = null, status = "todo") {
   form.reset();
   $("dialog-title").textContent = task ? "Изменить задачу" : "Новая задача";
   $("remove").hidden = !task;
+  $("archive-details").hidden = !task?.archive_at;
+  if (task?.archive_at) {
+    const stamp = new Date(task.archive_at).toLocaleString("ru-RU", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    $("archive-details").textContent =
+      (state.view === "archive" ? "В архиве с " : "Перенос в архив — ") + stamp;
+  }
   form.querySelector(".error").textContent = "";
   const initial = task || {
     status: state.view === "done" ? "done" : status,
@@ -343,7 +402,7 @@ document
   .querySelectorAll(".cancel")
   .forEach((btn) => (btn.onclick = () => btn.closest("dialog").close()));
 document.querySelectorAll("[data-view]").forEach((btn) => {
-  const title = btn.textContent;
+  const title = btn.textContent.trim();
   btn.onclick = () => navigate(btn.dataset.view, title);
 });
 $("show").onclick = () => $("side").classList.add("open");
@@ -369,8 +428,53 @@ for (const mode of ["board", "list"]) {
     refresh();
   };
 }
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+}
+function setPreferences(prefs) {
+  state.preferences = prefs;
+  applyTheme(prefs.theme);
+  try {
+    localStorage.setItem("planner-theme", prefs.theme);
+  } catch {}
+}
+const dayNames = new Intl.PluralRules("ru");
+function updateUnit() {
+  const form = dayNames.select($("archive-days").valueAsNumber);
+  $("unit").textContent = { one: "день", few: "дня" }[form] || "дней";
+}
+$("archive-days").oninput = updateUnit;
+$("settings").onclick = async () => {
+  try {
+    const prefs = await request("settings");
+    setPreferences(prefs);
+    const form = $("settings-form");
+    form.elements.theme.value = prefs.theme;
+    $("archive-days").value = prefs.archive_days;
+    updateUnit();
+    form.querySelector(".error").textContent = "";
+    $("side").classList.remove("open");
+    $("preferences").showModal();
+  } catch (error) {
+    report(error);
+  }
+};
+$("settings-form").onchange = (e) => {
+  if (e.target.name === "theme") applyTheme(e.target.value);
+};
+$("preferences").onclose = () => applyTheme(state.preferences.theme);
+handleForm("settings-form", async (fields) => {
+  fields.archive_days = Number(fields.archive_days);
+  setPreferences(await request("settings", "PUT", fields));
+  toast("Настройки сохранены");
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.preferences && !document.querySelector("dialog[open]")) refresh();
+});
+
 async function init() {
   try {
+    setPreferences(await request("settings"));
     await loadProjects();
     await refresh();
   } catch (error) {

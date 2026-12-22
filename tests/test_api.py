@@ -63,9 +63,9 @@ def test_dates_and_statistics(client):
             "/api/tasks", json={"title": "Дело", "due_date": f"2026-12-{day}", "status": status}
         )
         assert result.status_code == 201
-    assert client.get("/api/stats").json() == dict(
-        today="2026-12-22", total=5, overdue=1, due_today=1, done=2
-    )
+    stats = client.get("/api/stats").json()
+    assert 0 < stats.pop("next_archive_in") <= 86400
+    assert stats == dict(archived=0, today="2026-12-22", total=5, overdue=1, due_today=1, done=2)
     assert client.get("/api/tasks?due=overdue").json()["total"] == 1
     assert client.get("/api/tasks?due=today").json()["items"][0]["status"] == "doing"
 

@@ -29,7 +29,7 @@ def fetch_tasks(client: requests.Session, base_url: str) -> list[dict]:
     while True:
         response = client.get(
             f"{base_url.rstrip('/')}/api/tasks",
-            params={"offset": len(items), "limit": 100},
+            params={"offset": len(items), "limit": 100, "scope": "all"},
             timeout=10,
         )
         response.raise_for_status()

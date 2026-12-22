@@ -7,9 +7,9 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.calendar import today
+from app.calendar import today, utc_now
 from app.db import get_engine
-from app.models import Project, Task
+from app.models import Preferences, Project, Status, Task
 from app.schemas import ProjectCreate, TaskCreate
 
 DEMO = Path(__file__).with_name("demo.json")
@@ -24,6 +24,7 @@ def seed(db: Session, day: date, source: Path = DEMO) -> int:
     existing = set(
         db.execute(select(Task.title, Task.project_id).where(Task.title.in_(titles))).tuples()
     )
+    days = db.get(Preferences, 1, with_for_update={"read": True}).archive_days
     added = 0
     for row in rows:
         name = row.pop("project")
@@ -38,7 +39,10 @@ def seed(db: Session, day: date, source: Path = DEMO) -> int:
             continue
         due = day + timedelta(days=row.pop("days"))
         data = TaskCreate(**row, due_date=due, project_id=project_id)
-        db.add(Task(**data.model_dump()))
+        task = Task(**data.model_dump())
+        if task.status == Status.DONE:
+            task.complete(utc_now(), days)
+        db.add(task)
         existing.add(key)
         added += 1
     return added

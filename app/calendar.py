@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -12,3 +12,10 @@ def today() -> date:
 
 
 Today = Annotated[date, Depends(today)]
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+Now = Annotated[datetime, Depends(utc_now)]

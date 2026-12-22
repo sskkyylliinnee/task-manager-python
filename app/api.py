@@ -1,15 +1,26 @@
 import logging
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal_column, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.calendar import Today
+from app.calendar import Now, Today
 from app.db import SessionDep
-from app.models import Priority, Project, Status, Task
-from app.schemas import Id, Page, ProjectCreate, ProjectOut, Stats, TaskCreate, TaskOut, TaskPatch
+from app.models import Preferences, Priority, Project, Status, Task
+from app.schemas import (
+    BoardSettings,
+    Id,
+    Page,
+    ProjectCreate,
+    ProjectOut,
+    Stats,
+    TaskCreate,
+    TaskOut,
+    TaskPatch,
+)
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
@@ -17,18 +28,55 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0, le=2147483647)]
 
 
+@router.get("/settings")
+def get_settings(db: SessionDep) -> BoardSettings:
+    return BoardSettings.model_validate(db.get(Preferences, 1))
+
+
+@router.put("/settings")
+def save_settings(body: BoardSettings, db: SessionDep, now: Now) -> BoardSettings:
+    with db.begin():
+        prefs = db.get(Preferences, 1, with_for_update=True)
+        prefs.theme = body.theme
+        if prefs.archive_days != body.archive_days:
+            prefs.archive_days = body.archive_days
+            # Меняем только будущие сроки. Уже архивные задачи остаются в архиве.
+            period = literal_column("interval '24 hours'") * body.archive_days
+            db.execute(
+                update(Task)
+                .where(Task.archive_at > now)
+                .values(archive_at=Task.completed_at + period)
+                .execution_options(synchronize_session=False)
+            )
+    return body
+
+
+def outside_archive(now: datetime):
+    return or_(Task.archive_at.is_(None), Task.archive_at > now)
+
+
 @router.get("/stats")
-def stats(db: SessionDep, day: Today) -> Stats:
+def stats(db: SessionDep, day: Today, now: Now) -> Stats:
     count = func.count()
-    total, today_count, overdue, done = db.execute(
+    total, today_count, overdue, done, archived, next_at = db.execute(
         select(
-            count,
+            count.filter(outside_archive(now)),
             count.filter(Task.due_date == day, Task.status != Status.DONE),
             count.filter(Task.due_date < day, Task.status != Status.DONE),
-            count.filter(Task.status == Status.DONE),
+            count.filter(Task.archive_at > now),
+            count.filter(Task.archive_at <= now),
+            func.min(Task.archive_at).filter(Task.archive_at > now),
         ).select_from(Task)
     ).one()
-    return Stats(today=day, total=total, due_today=today_count, overdue=overdue, done=done)
+    return Stats(
+        today=day,
+        total=total,
+        due_today=today_count,
+        overdue=overdue,
+        done=done,
+        archived=archived,
+        next_archive_in=(next_at - now).total_seconds() if next_at else None,
+    )
 
 
 @router.get("/projects")
@@ -58,6 +106,8 @@ def create_project(body: ProjectCreate, db: SessionDep) -> ProjectOut:
 def tasks(
     db: SessionDep,
     day: Today,
+    now: Now,
+    scope: Literal["active", "archive", "all"] = "active",
     status: Status | None = None,
     priority: Priority | None = None,
     project_id: Id | None = None,
@@ -67,6 +117,10 @@ def tasks(
     offset: Offset = 0,
 ) -> Page[TaskOut]:
     conditions = []
+    if scope == "active":
+        conditions.append(outside_archive(now))
+    elif scope == "archive":
+        conditions.append(Task.archive_at <= now)
     if status:
         conditions.append(Task.status == status)
     if priority:
@@ -92,11 +146,12 @@ def tasks(
             )
         )
     total = db.scalar(select(func.count(Task.id)).where(*conditions))
+    sort_key = Task.archive_at.desc() if scope == "archive" else Task.due_date.asc().nulls_last()
     query = (
         select(Task)
         .where(*conditions)
         .options(joinedload(Task.project))
-        .order_by(Task.due_date.asc().nulls_last(), Task.id)
+        .order_by(sort_key, Task.id)
         .limit(limit)
         .offset(offset)
     )
@@ -118,13 +173,20 @@ def find_task(db: Session, task_id: int, *, lock: bool = False) -> Task:
     return task
 
 
-def apply_fields(db: Session, task: Task, body: TaskPatch | TaskCreate) -> None:
+def apply_fields(db: Session, task: Task, body: TaskPatch | TaskCreate, now: datetime) -> None:
     fields = body.model_dump(exclude_unset=True)
     if "project_id" in fields:
         key = fields.pop("project_id")
         task.project = db.get(Project, key) if key else None
         if key and task.project is None:
             raise HTTPException(422, "Проект не найден")
+    status = fields.pop("status", None)
+    if status and status != task.status:
+        if status == Status.DONE:
+            prefs = db.get(Preferences, 1, with_for_update={"read": True})
+            task.complete(now, prefs.archive_days)
+        else:
+            task.reopen(status)
     for name, value in fields.items():
         setattr(task, name, value)
 
@@ -135,10 +197,12 @@ def get_task(task_id: Id, db: SessionDep, day: Today) -> TaskOut:
 
 
 @router.post("/tasks", status_code=201)
-def create_task(body: TaskCreate, db: SessionDep, day: Today, response: Response) -> TaskOut:
+def create_task(
+    body: TaskCreate, db: SessionDep, day: Today, now: Now, response: Response
+) -> TaskOut:
     with db.begin():
         task = Task(project=None)
-        apply_fields(db, task, body)
+        apply_fields(db, task, body, now)
         db.add(task)
         db.flush()
         result = TaskOut.from_task(task, day)
@@ -148,10 +212,10 @@ def create_task(body: TaskCreate, db: SessionDep, day: Today, response: Response
 
 
 @router.patch("/tasks/{task_id}")
-def edit_task(task_id: Id, body: TaskPatch, db: SessionDep, day: Today) -> TaskOut:
+def edit_task(task_id: Id, body: TaskPatch, db: SessionDep, day: Today, now: Now) -> TaskOut:
     with db.begin():
         task = find_task(db, task_id, lock=True)
-        apply_fields(db, task, body)
+        apply_fields(db, task, body, now)
         db.flush()
         result = TaskOut.from_task(task, day)
     logger.info("Изменена задача id=%s", task.id)

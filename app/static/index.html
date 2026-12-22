@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Планер · Мои задачи</title>
     <link rel="icon" href="/static/mark.svg" />
+    <script>
+      try {
+        if (localStorage.getItem("planner-theme") === "dark")
+          document.documentElement.dataset.theme = "dark";
+      } catch {}
+    </script>
     <link rel="stylesheet" href="/static/style.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -25,6 +31,7 @@
         <button data-view="today" data-icon="calendar">Сегодня<b id="due_today"></b></button>
         <button data-view="overdue" data-icon="clock">Просрочено<b id="overdue"></b></button>
         <button data-view="done" data-icon="check">Выполнено<b id="done"></b></button>
+        <button data-view="archive" data-icon="archive">Архив<b id="archived"></b></button>
       </nav>
       <div class="caption">
         Проекты<button
@@ -59,6 +66,7 @@
         <progress id="bar" max="100" value="0"></progress>
         <small id="summary"></small>
       </section>
+      <button id="settings" class="doc" data-icon="settings">Настройки</button>
       <a class="doc" href="/docs" target="_blank" rel="noopener" data-icon="book"
         >Документация API</a
       >
@@ -83,6 +91,9 @@
           <h1 id="heading">Все задачи</h1>
           <button class="primary" id="new-task" data-icon="plus">Новая задача</button>
         </div>
+        <p id="archive-note" class="hint" hidden>
+          Здесь хранятся завершённые задачи. Нажмите «Вернуть», чтобы снова увидеть задачу на доске.
+        </p>
         <div class="toolbar">
           <button id="board" class="active" data-icon="columns" aria-pressed="true">Доска</button>
           <button id="list" data-icon="list" aria-pressed="false">Список</button>
@@ -100,9 +111,54 @@
       </div>
     </main>
 
+    <dialog id="preferences" aria-labelledby="pref-title">
+      <form id="settings-form">
+        <h2 id="pref-title">Настройки</h2>
+        <fieldset class="themes">
+          <legend>Тема оформления</legend>
+          <div class="choices">
+            <label
+              ><input type="radio" name="theme" value="light" required /><span data-icon="sun"
+                >Светлая</span
+              ></label
+            >
+            <label
+              ><input type="radio" name="theme" value="dark" /><span data-icon="moon"
+                >Тёмная</span
+              ></label
+            >
+          </div>
+        </fieldset>
+        <div class="archive-option">
+          <label for="archive-days" data-icon="archive">Переносить в архив через</label>
+          <div class="days-input">
+            <input
+              type="number"
+              id="archive-days"
+              name="archive_days"
+              min="1"
+              max="365"
+              step="1"
+              required
+              aria-describedby="archive-explanation"
+            /><span id="unit">день</span>
+          </div>
+        </div>
+        <p class="hint" id="archive-explanation">
+          От 1 до 365 дней после выполнения. Новый срок применяется и к выполненным задачам на
+          доске. Задачи в архиве останутся там.
+        </p>
+        <p class="error" role="alert"></p>
+        <footer>
+          <button type="button" class="cancel">Отмена</button
+          ><button class="primary">Сохранить</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="editor" aria-labelledby="dialog-title">
       <form id="task-form">
         <h2 id="dialog-title"></h2>
+        <p class="hint" id="archive-details" hidden></p>
         <label
           >Название<input
             name="title"

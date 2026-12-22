@@ -15,6 +15,12 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class BoardSettings(Input):
+    model_config = ConfigDict(from_attributes=True)
+    theme: Literal["light", "dark"]
+    archive_days: int = Field(strict=True, ge=1, le=365)
+
+
 class ProjectCreate(Input):
     name: str = Field(min_length=1, max_length=48)
     color: Color = "purple"
@@ -56,6 +62,8 @@ class TaskOut(TaskCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
     created_at: datetime
+    completed_at: datetime | None
+    archive_at: datetime | None
     project: ProjectOut | None
     overdue: bool
 
@@ -65,6 +73,8 @@ class TaskOut(TaskCreate):
             **{k: getattr(task, k) for k in TaskCreate.model_fields},
             id=task.id,
             created_at=task.created_at,
+            completed_at=task.completed_at,
+            archive_at=task.archive_at,
             project=task.project,
             overdue=task.overdue(today),
         )
@@ -83,3 +93,5 @@ class Stats(BaseModel):
     due_today: int
     overdue: int
     done: int
+    archived: int
+    next_archive_in: float | None
