@@ -20,7 +20,7 @@ from app.seed import DEMO, seed
         "INSERT INTO tasks(title,status) VALUES ('x','error')",
         "INSERT INTO tasks(title,priority) VALUES ('x','error')",
         "INSERT INTO tasks(title,project_id) VALUES ('x', -1)",
-        "INSERT INTO projects(name,color) VALUES ('x','red')",
+        "INSERT INTO projects(name,color) VALUES ('x','unknown')",
         "INSERT INTO projects(name,color) VALUES ('x','blue'),('x','green')",
     ],
 )

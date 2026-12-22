@@ -213,19 +213,29 @@
             autofocus
             placeholder="Например, учёба"
         /></label>
-        <label
-          >Цвет<select name="color">
-            <option value="purple">Фиолетовый</option>
-            <option value="blue">Синий</option>
-            <option value="green">Зелёный</option>
-            <option value="orange">Оранжевый</option>
-            <option value="pink">Розовый</option>
-          </select></label
-        >
+        <fieldset class="project-palette">
+          <legend>Цвет <span id="color-name"></span></legend>
+          <div id="project-colors"></div>
+        </fieldset>
         <p class="error" role="alert"></p>
         <footer>
+          <button type="button" class="danger" id="remove-project" data-icon="trash" hidden>
+            Удалить
+          </button>
           <button type="button" class="cancel">Отмена</button
-          ><button class="primary">Создать</button>
+          ><button class="primary" id="project-submit">Создать</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="confirm-project" aria-labelledby="confirm-project-title">
+      <form id="delete-project-form">
+        <h2 id="confirm-project-title">Удалить проект?</h2>
+        <p id="delete-project-name"></p>
+        <p class="hint">Все задачи проекта, включая архивные, сохранятся с пометкой «Без проекта».</p>
+        <p class="error" role="alert"></p>
+        <footer>
+          <button type="button" class="cancel" autofocus>Отмена</button>
+          <button class="primary red">Удалить</button>
         </footer>
       </form>
     </dialog>

@@ -43,6 +43,8 @@ const state = {
   view: "all",
   mode: "board",
   draftProject: "",
+  editingProject: null,
+  projects: [],
   today: "",
   editing: null,
   preferences: null,
@@ -129,18 +131,28 @@ async function loadProjects() {
     rows.push(...page.items);
     if (!page.items.length || rows.length >= page.total) break;
   }
+  state.projects = rows;
+  renderProjects();
+}
+function renderProjects() {
   $("projects").replaceChildren();
   $("project-select").replaceChildren(
     new Option("Без проекта", ""),
     new Option("＋ Создать проект", "create"),
   );
-  rows.forEach(addProject);
+  state.projects.forEach(addProject);
 }
 function addProject(project) {
   const btn = button("", "", () => navigate(String(project.id), project.name));
   btn.dataset.view = project.id;
   btn.append(el("i", "dot " + project.color), el("span", "", project.name));
-  $("projects").append(btn);
+  btn.classList.toggle("selected", state.view === String(project.id));
+  const edit = button("", "project-edit", () => openProjectEditor(project), "edit");
+  edit.title = "Изменить проект «" + project.name + "»";
+  edit.setAttribute("aria-label", edit.title);
+  const row = el("div", "project-row");
+  row.append(btn, edit);
+  $("projects").append(row);
   const select = $("project-select");
   select.add(new Option(project.name, project.id), select.lastElementChild);
 }
@@ -410,8 +422,18 @@ handleForm("task-form", async (fields, submitter) => {
   toast(previous ? "Изменения сохранены" : "Задача создана");
 });
 handleForm("project-form", async (fields) => {
+  const previous = state.editingProject;
+  if (previous) {
+    const saved = await request("projects/" + previous.id, "PATCH", fields);
+    state.projects = state.projects.map((p) => (p.id === saved.id ? saved : p));
+    renderProjects();
+    if (state.view === String(saved.id)) $("heading").textContent = saved.name;
+    toast("Проект обновлён");
+    return;
+  }
   const fromTask = $("editor").open;
   const project = await request("projects", "POST", fields);
+  state.projects.push(project);
   addProject(project);
   if (fromTask) {
     state.draftProject = String(project.id);
@@ -432,12 +454,63 @@ $("remove").onclick = () => {
   $("confirm").showModal();
 };
 $("new-task").onclick = () => openTask();
-function openProjectEditor() {
-  $("project-form").reset();
-  $("project-form").querySelector(".error").textContent = "";
+const projectColors = {
+  purple: "Фиолетовый",
+  indigo: "Индиго",
+  blue: "Синий",
+  sky: "Голубой",
+  cyan: "Бирюзовый",
+  teal: "Морская волна",
+  green: "Зелёный",
+  lime: "Салатовый",
+  yellow: "Жёлтый",
+  orange: "Оранжевый",
+  coral: "Коралловый",
+  red: "Красный",
+  pink: "Розовый",
+  magenta: "Малиновый",
+  brown: "Коричневый",
+  slate: "Серый",
+};
+for (const [value, name] of Object.entries(projectColors)) {
+  const radio = el("input", value);
+  radio.type = "radio";
+  radio.name = "color";
+  radio.value = value;
+  radio.title = name;
+  radio.setAttribute("aria-label", name);
+  radio.onchange = () => ($("color-name").textContent = name);
+  $("project-colors").append(radio);
+}
+function openProjectEditor(project = null) {
+  state.editingProject = project;
+  const form = $("project-form");
+  form.reset();
+  form.querySelector(".error").textContent = "";
+  form.elements.namedItem("name").value = project?.name || "";
+  const color = project?.color || "purple";
+  form.elements.color.value = color;
+  $("color-name").textContent = projectColors[color];
+  $("p-title").textContent = project ? "Изменить проект" : "Новый проект";
+  $("project-submit").textContent = project ? "Сохранить" : "Создать";
+  $("remove-project").hidden = !project;
   $("project-editor").showModal();
 }
-$("new-project").onclick = openProjectEditor;
+$("new-project").onclick = () => openProjectEditor();
+$("remove-project").onclick = () => {
+  $("delete-project-name").textContent = "«" + state.editingProject.name + "»";
+  $("delete-project-form").querySelector(".error").textContent = "";
+  $("confirm-project").showModal();
+};
+handleForm("delete-project-form", async () => {
+  const { id } = state.editingProject;
+  await request("projects/" + id, "DELETE");
+  state.projects = state.projects.filter((project) => project.id !== id);
+  renderProjects();
+  $("project-editor").close();
+  if (state.view === String(id)) navigate("all", "Все задачи");
+  toast("Проект удалён. Задачи сохранены");
+});
 $("project-select").onchange = (event) => {
   const select = event.target;
   if (select.value === "create") {

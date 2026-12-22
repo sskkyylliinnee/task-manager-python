@@ -8,7 +8,25 @@ from app.models import Priority, Status, Task
 Title = Annotated[str, Field(min_length=1, max_length=160)]
 Description = Annotated[str, Field(max_length=3000)]
 Id = Annotated[int, Field(gt=0, le=2147483647)]
-Color = Literal["blue", "green", "purple", "orange", "pink"]
+Color = Literal[
+    "purple",
+    "indigo",
+    "blue",
+    "sky",
+    "cyan",
+    "teal",
+    "green",
+    "lime",
+    "yellow",
+    "orange",
+    "coral",
+    "red",
+    "pink",
+    "magenta",
+    "brown",
+    "slate",
+]
+ProjectName = Annotated[str, Field(min_length=1, max_length=48)]
 
 
 class Input(BaseModel):
@@ -22,8 +40,21 @@ class BoardSettings(Input):
 
 
 class ProjectCreate(Input):
-    name: str = Field(min_length=1, max_length=48)
+    name: ProjectName
     color: Color = "purple"
+
+
+class ProjectPatch(Input):
+    name: ProjectName | None = None
+    color: Color | None = None
+
+    @model_validator(mode="after")
+    def check_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Укажите хотя бы одно изменение")
+        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("Название и цвет не могут быть null")
+        return self
 
 
 class ProjectOut(ProjectCreate):

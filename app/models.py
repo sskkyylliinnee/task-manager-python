@@ -26,7 +26,9 @@ class Project(Base):
     __table_args__ = (
         CheckConstraint("length(btrim(name)) > 0", name="ck_projects_name"),
         CheckConstraint(
-            "color IN ('blue','green','purple','orange','pink')", name="ck_projects_color"
+            "color IN ('purple','indigo','blue','sky','cyan','teal','green','lime',"
+            "'yellow','orange','coral','red','pink','magenta','brown','slate')",
+            name="ck_projects_color",
         ),
     )
 

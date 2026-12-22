@@ -16,6 +16,7 @@ from app.schemas import (
     Page,
     ProjectCreate,
     ProjectOut,
+    ProjectPatch,
     Stats,
     TaskCreate,
     TaskOut,
@@ -100,6 +101,34 @@ def create_project(body: ProjectCreate, db: SessionDep) -> ProjectOut:
     except IntegrityError as exc:
         raise HTTPException(409, "Проект с таким названием уже существует") from exc
     return ProjectOut.model_validate(project)
+
+
+def lock_project(db: Session, project_id: int) -> Project:
+    project = db.get(Project, project_id, with_for_update=True)
+    if project is None:
+        raise HTTPException(404, "Проект не найден")
+    return project
+
+
+@router.patch("/projects/{project_id}")
+def edit_project(project_id: Id, body: ProjectPatch, db: SessionDep) -> ProjectOut:
+    try:
+        with db.begin():
+            project = lock_project(db, project_id)
+            for field, value in body.model_dump(exclude_unset=True).items():
+                setattr(project, field, value)
+            db.flush()
+    except IntegrityError as exc:
+        raise HTTPException(409, "Проект с таким названием уже существует") from exc
+    return ProjectOut.model_validate(project)
+
+
+@router.delete("/projects/{project_id}", status_code=204)
+def delete_project(project_id: Id, db: SessionDep) -> Response:
+    with db.begin():
+        # ON DELETE SET NULL сохраняет и активные, и архивные задачи.
+        db.delete(lock_project(db, project_id))
+    return Response(status_code=204)
 
 
 @router.get("/tasks")
