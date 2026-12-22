@@ -1,8 +1,8 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Status(StrEnum):
@@ -19,6 +19,20 @@ class Priority(StrEnum):
 
 class Base(DeclarativeBase):
     pass
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint("length(btrim(name)) > 0", name="ck_projects_name"),
+        CheckConstraint(
+            "color IN ('blue','green','purple','orange','pink')", name="ck_projects_color"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(48), unique=True)
+    color: Mapped[str] = mapped_column(String(10))
 
 
 class Task(Base):
@@ -38,6 +52,11 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(10), server_default="todo")
     priority: Mapped[str] = mapped_column(String(10), server_default="medium")
     due_date: Mapped[date | None]
+
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
+    project: Mapped[Project | None] = relationship(lazy="raise")
 
     def overdue(self, today: date) -> bool:
         return self.status != Status.DONE and self.due_date is not None and self.due_date < today
