@@ -1,0 +1,92 @@
+[
+  {
+    "project": "Учёба",
+    "color": "purple",
+    "title": "Разобрать задачи по SQL",
+    "description": "Повторить JOIN и группировку перед практикой.",
+    "status": "todo",
+    "priority": "high",
+    "days": -1
+  },
+  {
+    "project": "Работа",
+    "color": "blue",
+    "title": "Подготовить макет лендинга",
+    "description": "Собрать первый экран и подобрать фотографии.",
+    "status": "todo",
+    "priority": "medium",
+    "days": 0
+  },
+  {
+    "project": "Личное",
+    "color": "green",
+    "title": "Записаться в бассейн",
+    "description": "Уточнить расписание вечерних групп.",
+    "status": "todo",
+    "priority": "low",
+    "days": 1
+  },
+  {
+    "project": "Учёба",
+    "color": "purple",
+    "title": "Оформить список литературы",
+    "description": "",
+    "status": "todo",
+    "priority": "medium",
+    "days": 4
+  },
+  {
+    "project": "Работа",
+    "color": "blue",
+    "title": "Обновить документацию API",
+    "description": "Добавить примеры запросов и описать коды ошибок.",
+    "status": "doing",
+    "priority": "high",
+    "days": 0
+  },
+  {
+    "project": "Учёба",
+    "color": "purple",
+    "title": "Написать тесты для проекта",
+    "description": "Проверить фильтры, сроки и смену статусов.",
+    "status": "doing",
+    "priority": "medium",
+    "days": 1
+  },
+  {
+    "project": "Личное",
+    "color": "green",
+    "title": "Спланировать поездку",
+    "description": "Выбрать маршрут и сравнить билеты.",
+    "status": "doing",
+    "priority": "low",
+    "days": 5
+  },
+  {
+    "project": "Личное",
+    "color": "green",
+    "title": "Купить билеты в театр",
+    "description": "Два места в партере на субботу.",
+    "status": "done",
+    "priority": "medium",
+    "days": -2
+  },
+  {
+    "project": "Учёба",
+    "color": "purple",
+    "title": "Сдать лабораторную работу",
+    "description": "Загрузить исходный код и результаты проверки.",
+    "status": "done",
+    "priority": "high",
+    "days": -1
+  },
+  {
+    "project": "Работа",
+    "color": "blue",
+    "title": "Согласовать план на неделю",
+    "description": "",
+    "status": "done",
+    "priority": "low",
+    "days": 0
+  }
+]
