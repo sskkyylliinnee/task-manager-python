@@ -148,12 +148,35 @@
           От 1 до 365 дней после выполнения. Новый срок применяется и к выполненным задачам на
           доске. Задачи в архиве останутся там.
         </p>
+        <div id="desktop-options" hidden>
+          <label class="login-option">
+            Запускать при входе в Windows
+            <input id="login-start" type="checkbox" role="switch" />
+          </label>
+          <p class="hint" id="login-warning"></p>
+          <div class="update-actions">
+            <span class="hint" id="desktop-version"></span>
+            <button type="button" id="check-updates">Проверить обновления</button>
+          </div>
+          <p id="update-status" class="hint" role="status"></p>
+        </div>
         <p class="error" role="alert"></p>
         <footer>
           <button type="button" class="cancel">Отмена</button
           ><button class="primary">Сохранить</button>
         </footer>
       </form>
+    </dialog>
+    <dialog id="update-dialog" aria-labelledby="update-heading">
+      <h2 id="update-heading">Доступно обновление</h2>
+      <p id="update-version"></p>
+      <p class="hint" id="update-info" role="status">
+        Установить обновление и перезапустить Планер?
+      </p>
+      <footer>
+        <button id="postpone-update" autofocus>Позже</button>
+        <button id="install-update" class="primary">Обновить и перезапустить</button>
+      </footer>
     </dialog>
     <dialog id="editor" aria-labelledby="dialog-title">
       <form id="task-form">

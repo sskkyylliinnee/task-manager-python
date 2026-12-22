@@ -11,6 +11,7 @@ from pathlib import Path
 
 import webview
 
+from desktop_controls import DesktopControls
 from planner_desktop import PROJECT, LocalSettings, install_postgres, local_database
 
 FROZEN = getattr(sys, "frozen", False)
@@ -55,7 +56,7 @@ def prepare_database(home: Path, url: str) -> None:
         marker.touch()
 
 
-def serve(window, closing):
+def serve(window, closing, controls):
     import uvicorn
 
     from app.db import get_engine
@@ -86,6 +87,8 @@ def serve(window, closing):
                     raise RuntimeError("Не удалось запустить локальный сервер.")
             if closing.is_set():
                 return
+            if controls:
+                controls.attach(window, url)
             window.load_url(url)
             if VERIFY:
                 deadline = time.monotonic() + 40
@@ -114,8 +117,7 @@ def show_error(message):
         ctypes.windll.user32.MessageBoxW(None, message, "Планер", 0x10)
 
 
-def desktop(home: Path, options: LocalSettings):
-    closing = threading.Event()
+def desktop(home: Path, options: LocalSettings, closing, controls):
     finished = threading.Event()
     failures = []
     webview.settings["ALLOW_FILE_URLS"] = False
@@ -152,7 +154,7 @@ def desktop(home: Path, options: LocalSettings):
             with local_database(home, bin_dir) as url:
                 prepare_database(home, url)
                 if not closing.is_set():
-                    serve(window, closing)
+                    serve(window, closing, controls)
         except (Exception, SystemExit) as exc:
             traceback.print_exc()
             failures.append(exc)
@@ -204,7 +206,21 @@ def main():
         except OSError:
             show_error("Планер уже открыт или завершает работу. Проверьте панель задач.")
             return 1
-        return desktop(home, options)
+        closing = threading.Event()
+        controls = (
+            DesktopControls(closing, PROJECT / "build.json") if FROZEN and not VERIFY else None
+        )
+        result = desktop(home, options, closing, controls)
+    if controls and not result:
+        try:
+            controls.restart_if_ready()
+        except (OSError, ValueError):
+            traceback.print_exc()
+            show_error(
+                "Не удалось установить обновление. Старая версия сохранена. Откройте Планер снова."
+            )
+            return 1
+    return result
 
 
 if __name__ == "__main__":

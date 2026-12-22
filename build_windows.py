@@ -1,8 +1,13 @@
 """Сборка самостоятельного Планер.exe из корня репозитория на Windows x64."""
 
 import hashlib
+import json
+import os
+import ssl
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 import requests
 from PIL import Image, ImageDraw
@@ -28,6 +33,11 @@ def build():
         raise SystemExit("Для сборки нужна Windows x64.")
     folder = PROJECT / "build"
     folder.mkdir(exist_ok=True)
+    tag = None
+    if os.getenv("GITHUB_RUN_NUMBER") and os.getenv("GITHUB_RUN_ATTEMPT"):
+        tag = f"build-{os.environ['GITHUB_RUN_NUMBER']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    metadata = folder / "build.json"
+    metadata.write_text(json.dumps({"tag": tag, "built_at": time.time()}), encoding="utf-8")
     icon = folder / "planner.ico"
     make_icon(icon)
     archive = folder / "postgres.tgz"
@@ -79,8 +89,14 @@ def build():
         "--exclude-module",
         "PIL",
     ]
+    # Некоторые поставки Python загружают дополнительный список отозванных
+    # сертификатов рядом с ssl.py при создании каждого SSLContext.
+    extra_ca = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+    if extra_ca.is_file():
+        args.extend(["--add-data", f"{extra_ca}:."])
     for file, target in [
         (archive, "."),
+        (metadata, "."),
         (icon, "."),
         ("app/static", "app/static"),
         ("app/demo.json", "app"),

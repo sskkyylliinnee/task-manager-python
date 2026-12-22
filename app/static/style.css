@@ -497,6 +497,7 @@ h3 b {
 }
 .cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .card {
@@ -629,10 +630,8 @@ h3 b {
   font-size: 13.5px;
   line-height: 1.5;
   margin: 6px 0 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .desc:empty {
   display: none;
@@ -704,7 +703,9 @@ h3 b {
   gap: 12px;
 }
 .list .desc {
-  display: none;
+  grid-column: 2 / -1;
+  margin: 0;
+  align-self: start;
 }
 .list .quick {
   grid-area: 1/1;
@@ -1204,4 +1205,79 @@ footer {
   #project-form footer {
     flex-wrap: wrap;
   }
+}
+
+#desktop-options {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+#desktop-options .login-option,
+.update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#desktop-options .login-option {
+  margin: 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+#login-start {
+  appearance: none;
+  cursor: pointer;
+  position: relative;
+  width: 40px;
+  height: 23px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 20px;
+  background: var(--muted);
+}
+#login-start::after {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.15s;
+}
+#login-start:checked {
+  background: var(--button);
+}
+#login-start:checked::after {
+  transform: translateX(17px);
+}
+#login-start:disabled {
+  opacity: 0.55;
+}
+.update-actions {
+  margin: 18px 0 0;
+}
+#check-updates {
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: var(--accent);
+  background: var(--selected);
+  font-size: 13px;
+  font-weight: 600;
+}
+#check-updates:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+#update-status:not(:empty),
+#login-warning:not(:empty),
+#update-info {
+  margin-top: 8px;
+}
+#update-dialog footer {
+  flex-wrap: wrap;
+}
+#update-dialog .primary {
+  white-space: normal;
 }

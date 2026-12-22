@@ -577,6 +577,7 @@ $("settings").onclick = async () => {
     updateUnit();
     form.querySelector(".error").textContent = "";
     $("side").classList.remove("open");
+    if (desktopApi) await loadDesktopSettings();
     $("preferences").showModal();
   } catch (error) {
     report(error);
@@ -588,6 +589,7 @@ $("settings-form").onchange = (e) => {
 $("preferences").onclose = () => applyTheme(state.preferences.theme);
 handleForm("settings-form", async (fields) => {
   fields.archive_days = Number(fields.archive_days);
+  await saveAutostart();
   setPreferences(await request("settings", "PUT", fields));
   toast("Настройки сохранены");
 });
@@ -605,3 +607,92 @@ async function init() {
   }
 }
 init();
+
+let desktopApi = null;
+let loginEnabled = null;
+let checking = false;
+let installing = false;
+let offeredBuild = null;
+
+function buildLabel(tag) {
+  return tag.startsWith("build-") ? "Сборка " + tag.slice(6).replace("-", ".") : tag;
+}
+async function loadDesktopSettings() {
+  const config = await desktopApi.desktop_settings();
+  loginEnabled = config.autostart;
+  $("login-start").checked = loginEnabled === true;
+  $("login-start").disabled = loginEnabled === null;
+  $("login-warning").textContent =
+    loginEnabled === null ? "Windows не разрешила прочитать параметры автозагрузки." : "";
+  $("desktop-version").textContent = buildLabel(config.version);
+  $("desktop-options").hidden = false;
+}
+async function saveAutostart() {
+  const enabled = $("login-start").checked;
+  if (!desktopApi || loginEnabled === null || enabled === loginEnabled) return;
+  try {
+    loginEnabled = await desktopApi.set_autostart(enabled);
+  } catch {
+    throw new Error("Windows не разрешила изменить автозагрузку. Проверьте права доступа.");
+  }
+}
+
+function showUpdate() {
+  if (!offeredBuild || installing || document.querySelector("dialog[open]:not(#preferences)")) return;
+  $("update-version").textContent = buildLabel(offeredBuild) + " готова к установке.";
+  $("update-info").textContent = "Установить обновление и перезапустить Планер?";
+  $("update-dialog").showModal();
+}
+async function checkUpdates(manual) {
+  if (checking || installing) return;
+  checking = true;
+  $("check-updates").disabled = true;
+  $("update-status").textContent = "Проверяем обновления…";
+  try {
+    offeredBuild = await desktopApi.check_updates();
+    $("update-status").textContent = offeredBuild
+      ? "Есть новая версия — " + buildLabel(offeredBuild)
+      : "Установлена последняя версия.";
+    if (manual && !$("preferences").open) offeredBuild = null;
+    showUpdate();
+  } catch {
+    $("update-status").textContent = "Проверка не удалась. Проверьте соединение и повторите позже.";
+  } finally {
+    checking = false;
+    $("check-updates").disabled = false;
+  }
+}
+$("check-updates").onclick = () => checkUpdates(true);
+$("postpone-update").onclick = () => $("update-dialog").close();
+$("update-dialog").oncancel = (event) => {
+  if (installing) event.preventDefault();
+};
+$("update-dialog").onclose = () => {
+  offeredBuild = null;
+};
+document.addEventListener("close", (event) => {
+  if (event.target !== $("update-dialog")) showUpdate();
+}, true);
+$("install-update").onclick = async () => {
+  if (!offeredBuild || installing) return;
+  installing = true;
+  $("postpone-update").disabled = $("install-update").disabled = true;
+  $("update-info").textContent = "Скачиваем и проверяем файл. Планер перезапустится автоматически.";
+  try {
+    await desktopApi.install_update(offeredBuild);
+  } catch {
+    installing = false;
+    $("postpone-update").disabled = $("install-update").disabled = false;
+    $("update-info").textContent =
+      "Не удалось установить обновление. Проверьте подключение и доступ к папке приложения.";
+  }
+};
+
+function connectDesktop() {
+  const api = window.pywebview?.api;
+  if (desktopApi || !api?.check_updates) return;
+  desktopApi = api;
+  checkUpdates(false);
+}
+window.addEventListener("pywebviewready", connectDesktop);
+connectDesktop();

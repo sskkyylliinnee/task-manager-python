@@ -26,3 +26,6 @@ exports/
 /dist/
 /Планер.exe
 /Планер.spec
+
+/.*.exe.previous
+/.planner-update-*/
