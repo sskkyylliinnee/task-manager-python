@@ -45,7 +45,7 @@ def save_settings(body: BoardSettings, db: SessionDep, now: Now) -> BoardSetting
             db.execute(
                 update(Task)
                 .where(Task.archive_at > now)
-                .values(archive_at=Task.completed_at + period)
+                .values(archive_at=func.coalesce(Task.restored_at, Task.completed_at) + period)
                 .execution_options(synchronize_session=False)
             )
     return body
@@ -61,8 +61,8 @@ def stats(db: SessionDep, day: Today, now: Now) -> Stats:
     total, today_count, overdue, done, archived, next_at = db.execute(
         select(
             count.filter(outside_archive(now)),
-            count.filter(Task.due_date == day, Task.status != Status.DONE),
-            count.filter(Task.due_date < day, Task.status != Status.DONE),
+            count.filter(outside_archive(now), Task.due_date == day, Task.status != Status.DONE),
+            count.filter(outside_archive(now), Task.due_date < day, Task.status != Status.DONE),
             count.filter(Task.archive_at > now),
             count.filter(Task.archive_at <= now),
             func.min(Task.archive_at).filter(Task.archive_at > now),
@@ -130,6 +130,7 @@ def tasks(
     if due:
         conditions.extend(
             [
+                outside_archive(now),
                 Task.status != Status.DONE,
                 Task.due_date == day if due == "today" else Task.due_date < day,
             ]
@@ -156,7 +157,7 @@ def tasks(
         .offset(offset)
     )
     return Page[TaskOut](
-        items=[TaskOut.from_task(row, day) for row in db.scalars(query)],
+        items=[TaskOut.from_task(row, day, now) for row in db.scalars(query)],
         total=total,
         limit=limit,
         offset=offset,
@@ -180,6 +181,7 @@ def apply_fields(db: Session, task: Task, body: TaskPatch | TaskCreate, now: dat
         task.project = db.get(Project, key) if key else None
         if key and task.project is None:
             raise HTTPException(422, "Проект не найден")
+    archived = fields.pop("archived", None)
     status = fields.pop("status", None)
     if status and status != task.status:
         if status == Status.DONE:
@@ -187,13 +189,18 @@ def apply_fields(db: Session, task: Task, body: TaskPatch | TaskCreate, now: dat
             task.complete(now, prefs.archive_days)
         else:
             task.reopen(status)
+    if archived is True and not task.archived(now):
+        task.archive_at = now
+    elif archived is False and task.archived(now):
+        prefs = db.get(Preferences, 1, with_for_update={"read": True})
+        task.restore(now, prefs.archive_days)
     for name, value in fields.items():
         setattr(task, name, value)
 
 
 @router.get("/tasks/{task_id}")
-def get_task(task_id: Id, db: SessionDep, day: Today) -> TaskOut:
-    return TaskOut.from_task(find_task(db, task_id), day)
+def get_task(task_id: Id, db: SessionDep, day: Today, now: Now) -> TaskOut:
+    return TaskOut.from_task(find_task(db, task_id), day, now)
 
 
 @router.post("/tasks", status_code=201)
@@ -205,7 +212,7 @@ def create_task(
         apply_fields(db, task, body, now)
         db.add(task)
         db.flush()
-        result = TaskOut.from_task(task, day)
+        result = TaskOut.from_task(task, day, now)
     response.headers["Location"] = f"/api/tasks/{task.id}"
     logger.info("Создана задача id=%s", task.id)
     return result
@@ -217,7 +224,7 @@ def edit_task(task_id: Id, body: TaskPatch, db: SessionDep, day: Today, now: Now
         task = find_task(db, task_id, lock=True)
         apply_fields(db, task, body, now)
         db.flush()
-        result = TaskOut.from_task(task, day)
+        result = TaskOut.from_task(task, day, now)
     logger.info("Изменена задача id=%s", task.id)
     return result
 

@@ -196,10 +196,15 @@ function card(task) {
   );
   quick.title = task.status === "done" ? "Вернуть к выполнению" : "Завершить";
   quick.setAttribute("aria-label", quick.title);
-  item.append(badge, edit, title, desc, foot);
+  const actions = el("div", "card-actions");
+  actions.append(edit);
+  item.append(badge, actions, title, desc, foot);
   if (state.view === "archive") {
-    const restore = button("Вернуть", "status restore", () => move(task, "todo"), "restore");
-    restore.title = "Вернуть к выполнению";
+    const restore = button("Вернуть", "status restore", () => toggleArchive(task), "restore");
+    restore.title = "Вернуть в «" + labels[task.status] + "»";
+    const savedStatus = el("span", "saved-status", labels[task.status]);
+    savedStatus.prepend(el("i", "indicator"));
+    title.append(savedStatus);
     const mark = icon("archive");
     mark.classList.add("archive-mark");
     item.append(mark, restore);
@@ -207,6 +212,10 @@ function card(task) {
     timing.title = "Дата переноса в архив";
     timing.prepend(icon("calendar"));
   } else {
+    const archive = button("", "mini archive-task", () => toggleArchive(task), "archive");
+    archive.title = "В архив";
+    archive.setAttribute("aria-label", "В архив");
+    actions.prepend(archive);
     item.append(status, quick);
   }
   item.onclick = (e) => {
@@ -226,13 +235,23 @@ function card(task) {
   }
   return item;
 }
+function archiveMessage(task) {
+  return task.archived ? "Задача в архиве" : "Задача возвращена в «" + labels[task.status] + "»";
+}
+async function toggleArchive(task) {
+  try {
+    const saved = await request("tasks/" + task.id, "PATCH", { archived: !task.archived });
+    toast(archiveMessage(saved));
+    await refresh();
+  } catch (error) {
+    report(error);
+  }
+}
 async function move(task, status) {
   if (task.status === status) return;
   try {
     await request("tasks/" + task.id, "PATCH", { status });
-    toast(
-      state.view === "archive" ? "Задача возвращена на доску" : "Новый статус — " + labels[status],
-    );
+    toast("Новый статус — " + labels[status]);
     await refresh();
   } catch (error) {
     report(error);
@@ -323,6 +342,12 @@ function openTask(task = null, status = "todo") {
   form.reset();
   $("dialog-title").textContent = task ? "Изменить задачу" : "Новая задача";
   $("remove").hidden = !task;
+  $("archive-action").hidden = !task;
+  form.elements.status.disabled = Boolean(task?.archived);
+  $("archive-action").replaceChildren(
+    icon(task?.archived ? "restore" : "archive"),
+    task?.archived ? "Вернуть на доску" : "В архив",
+  );
   $("archive-details").hidden = !task?.archive_at;
   if (task?.archive_at) {
     const stamp = new Date(task.archive_at).toLocaleString("ru-RU", {
@@ -330,7 +355,7 @@ function openTask(task = null, status = "todo") {
       timeStyle: "short",
     });
     $("archive-details").textContent =
-      (state.view === "archive" ? "В архиве с " : "Перенос в архив — ") + stamp;
+      (task.archived ? "В архиве с " : "Перенос в архив — ") + stamp;
   }
   form.querySelector(".error").textContent = "";
   const initial = task || {
@@ -348,20 +373,20 @@ function handleForm(id, save) {
   const form = $(id);
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const btn = form.querySelector(".primary");
-    btn.disabled = true;
+    const buttons = form.querySelectorAll('button:not([type="button"])');
+    buttons.forEach((btn) => (btn.disabled = true));
     try {
-      await save(Object.fromEntries(new FormData(form)));
+      await save(Object.fromEntries(new FormData(form)), e.submitter);
       form.closest("dialog").close();
       await refresh();
     } catch (error) {
       form.querySelector(".error").textContent = error.message;
     } finally {
-      btn.disabled = false;
+      buttons.forEach((btn) => (btn.disabled = false));
     }
   };
 }
-handleForm("task-form", async (fields) => {
+handleForm("task-form", async (fields, submitter) => {
   fields.project_id = Number(fields.project_id) || null;
   fields.due_date = fields.due_date || null;
   const previous = state.editing;
@@ -369,8 +394,11 @@ handleForm("task-form", async (fields) => {
     const changes = Object.fromEntries(
       Object.entries(fields).filter(([key, value]) => previous[key] !== value),
     );
+    const toggle = submitter === $("archive-action");
+    if (toggle) changes.archived = !previous.archived;
     if (!Object.keys(changes).length) return;
-    await request("tasks/" + previous.id, "PATCH", changes);
+    const saved = await request("tasks/" + previous.id, "PATCH", changes);
+    if (toggle) return toast(archiveMessage(saved));
   } else {
     await request("tasks", "POST", fields);
   }

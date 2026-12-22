@@ -19,7 +19,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 get_engine()
-app = FastAPI(title="Планер", version="1.1.0")
+app = FastAPI(title="Планер", version="1.2.0")
 app.include_router(router)
 web = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=web), name="static")
@@ -34,7 +34,7 @@ def home() -> FileResponse:
 def health(db: SessionDep) -> dict[str, str]:
     db.execute(
         text(
-            "SELECT tasks.archive_at, preferences.archive_days FROM tasks CROSS JOIN preferences LIMIT 0"
+            "SELECT tasks.restored_at, preferences.archive_days FROM tasks CROSS JOIN preferences LIMIT 0"
         )
     )
     return {"status": "ok"}

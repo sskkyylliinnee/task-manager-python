@@ -17,3 +17,7 @@ exports/
 *.log
 .DS_Store
 /tasks.json
+
+/.planner/
+/planner-desktop-db/
+*.pass

@@ -76,3 +76,62 @@ def test_bad_archive_setting(client, days):
 def test_bad_theme(client):
     assert client.put("/api/settings", json={"theme": "pink", "archive_days": 1}).status_code == 422
     assert client.get("/api/tasks?scope=other").status_code == 422
+
+
+@pytest.mark.parametrize("status", ["todo", "doing", "done"])
+@pytest.mark.parametrize("due,day", [("overdue", "2026-12-21"), ("today", "2026-12-22")])
+def test_manual_archive_round_trip(client, clock, status, due, day):
+    task = {"title": "Презентация", "status": status, "due_date": day}
+    response = client.post("/api/tasks", json=task)
+    url = response.headers["Location"]
+    original = response.json()
+    assert not original["archived"]
+    archived = client.patch(url, json={"archived": True}).json()
+    assert archived["archived"] and not archived["overdue"]
+    assert archived["status"] == status
+    assert archived["completed_at"] == original["completed_at"]
+    assert client.get("/api/tasks?scope=archive&status=" + status).json()["items"] == [archived]
+    assert client.get("/api/tasks?due=" + due).json()["total"] == 0
+    stats = client.get("/api/stats").json()
+    assert stats["archived"] == 1
+    assert stats["total"] == stats["due_today"] == stats["overdue"] == stats["done"] == 0
+    clock(days=3)
+    assert client.patch(url, json={"archived": True}).json() == archived
+    restored = client.patch(url, json={"archived": False}).json()
+    assert restored["status"] == status and not restored["archived"]
+    assert restored["due_date"] == day
+    assert restored["completed_at"] == original["completed_at"]
+    assert restored["overdue"] == original["overdue"]
+    assert client.get("/api/tasks").json()["items"] == [restored]
+    clock(hours=2)
+    assert client.patch(url, json={"archived": False}).json() == restored
+    if status == "done":
+        assert client.get("/api/stats").json()["next_archive_in"] == 22 * 3600
+    else:
+        assert restored["archive_at"] is None
+        assert client.get("/api/tasks?due=" + due).json()["total"] == 1
+
+
+def test_restore_auto_archived_keeps_completion_and_restarts_timer(client, clock):
+    response = client.post("/api/tasks", json={"title": "Письмо", "status": "done"})
+    url = response.headers["Location"]
+    clock(days=7)
+    assert client.get(url).json()["archived"]
+    restored = client.patch(url, json={"archived": False}).json()
+    assert restored["status"] == "done" and not restored["archived"]
+    assert restored["completed_at"] == response.json()["completed_at"]
+    clock(hours=1)
+    client.put("/api/settings", json={"theme": "dark", "archive_days": 2})
+    assert client.get("/api/stats").json()["next_archive_in"] == 47 * 3600
+    clock(hours=47)
+    assert client.get(url).json()["archived"]
+
+
+def test_save_fields_and_archive_together(client, clock):
+    url = client.post("/api/tasks", json={"title": "Книга"}).headers["Location"]
+    change = {"title": "Роман", "status": "doing", "archived": True}
+    saved = client.patch(url, json=change).json()
+    assert change.items() <= saved.items()
+    assert client.patch(url, json={"description": "Заметка"}).json()["archived"]
+    assert client.patch(url, json={"archived": "false"}).status_code == 422
+    assert client.patch(url, json={"archived": None}).status_code == 422

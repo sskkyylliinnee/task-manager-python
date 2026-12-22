@@ -56,8 +56,9 @@ class Task(Base):
         CheckConstraint("priority IN ('low','medium','high')", name="ck_tasks_priority"),
         CheckConstraint(
             "(status = 'done' AND completed_at IS NOT NULL AND archive_at IS NOT NULL "
-            "AND archive_at > completed_at) OR "
-            "(status <> 'done' AND completed_at IS NULL AND archive_at IS NULL)",
+            "AND archive_at >= completed_at AND (restored_at IS NULL OR "
+            "restored_at BETWEEN completed_at AND archive_at)) OR "
+            "(status <> 'done' AND completed_at IS NULL AND restored_at IS NULL)",
             name="ck_tasks_archive",
         ),
         Index("ix_tasks_archive_at", "archive_at", postgresql_where=text("archive_at IS NOT NULL")),
@@ -74,6 +75,7 @@ class Task(Base):
     due_date: Mapped[date | None]
 
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archive_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     project_id: Mapped[int | None] = mapped_column(
@@ -83,12 +85,23 @@ class Task(Base):
 
     def complete(self, now: datetime, days: int) -> None:
         self.status = Status.DONE
+        self.restored_at = None
         self.completed_at = now
         self.archive_at = now + timedelta(days=days)
 
     def reopen(self, status: Status) -> None:
         self.status = status
-        self.completed_at = self.archive_at = None
+        self.completed_at = self.archive_at = self.restored_at = None
+
+    def archived(self, now: datetime) -> bool:
+        return self.archive_at is not None and self.archive_at <= now
+
+    def restore(self, now: datetime, days: int) -> None:
+        if self.status == Status.DONE:
+            self.restored_at = now
+            self.archive_at = now + timedelta(days=days)
+        else:
+            self.archive_at = None
 
     def overdue(self, today: date) -> bool:
         return self.status != Status.DONE and self.due_date is not None and self.due_date < today

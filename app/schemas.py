@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -41,6 +41,7 @@ class TaskCreate(Input):
 
 
 class TaskPatch(Input):
+    archived: bool | None = Field(default=None, strict=True)
     title: Title | None = None
     description: Description | None = None
     status: Status | None = None
@@ -66,17 +67,20 @@ class TaskOut(TaskCreate):
     archive_at: datetime | None
     project: ProjectOut | None
     overdue: bool
+    archived: bool
 
     @classmethod
-    def from_task(cls, task: Task, today: date) -> "TaskOut":
+    def from_task(cls, task: Task, today: date, now: datetime) -> "TaskOut":
+        archived = task.archived(now)
         return cls(
             **{k: getattr(task, k) for k in TaskCreate.model_fields},
             id=task.id,
-            created_at=task.created_at,
-            completed_at=task.completed_at,
-            archive_at=task.archive_at,
+            created_at=task.created_at.astimezone(UTC),
+            completed_at=task.completed_at.astimezone(UTC) if task.completed_at else None,
+            archive_at=task.archive_at.astimezone(UTC) if task.archive_at else None,
             project=task.project,
-            overdue=task.overdue(today),
+            archived=archived,
+            overdue=not archived and task.overdue(today),
         )
 
 

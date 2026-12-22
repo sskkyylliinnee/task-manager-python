@@ -92,7 +92,7 @@
           <button class="primary" id="new-task" data-icon="plus">Новая задача</button>
         </div>
         <p id="archive-note" class="hint" hidden>
-          Здесь хранятся завершённые задачи. Нажмите «Вернуть», чтобы снова увидеть задачу на доске.
+          Нажмите «Вернуть», чтобы переместить задачу на доску с прежним статусом.
         </p>
         <div class="toolbar">
           <button id="board" class="active" data-icon="columns" aria-pressed="true">Доска</button>
@@ -198,6 +198,7 @@
           <button type="button" class="danger" id="remove" data-icon="trash">Удалить</button>
           <button type="button" class="cancel">Отмена</button
           ><button class="primary">Сохранить</button>
+          <button type="submit" id="archive-action" hidden>В архив</button>
         </footer>
       </form>
     </dialog>
