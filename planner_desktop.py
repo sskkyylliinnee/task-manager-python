@@ -105,7 +105,10 @@ def database_home(home: Path) -> Path:
         ):
             raise SystemExit(f"Папка базы недоступна. Проверьте {pointer}")
         return target
-    if native_path(home):
+    # Встроенный PostgreSQL загружает DLL и файлы локализации через пути
+    # MAX_PATH. Оставляем место под каталог версии и вложенные файлы.
+    long_path = os.name == "nt" and len(str(home).encode("mbcs", "replace")) + 84 >= 260
+    if native_path(home) and (not long_path or (data / "PG_VERSION").is_file()):
         return home
     if data.is_dir() and any(data.iterdir()):
         raise SystemExit(f"Windows не может передать путь к существующей базе PostgreSQL: {data}")
@@ -150,6 +153,9 @@ def init_templates(bin_dir: Path):
 
 
 def initialize_database(bin_dir: Path, data: Path, password_file: Path):
+    # initdb пытается проверить все родительские каталоги при создании папки.
+    # После сброса прав администратора часть из них может быть недоступна.
+    data.mkdir(exist_ok=True)
     with init_templates(bin_dir) as extra:
         result = subprocess.run(
             [

@@ -116,6 +116,9 @@ def test_initdb_error_logged(tmp_path):
     reason="Windows с пакетом PostgreSQL после сборки",
 )
 def test_windows_unicode_profile(tmp_path, monkeypatch):
+    # pytest создаёт закрытый каталог, а системный ProgramData доступен
+    # текущей учётной записи и после сброса прав администратора.
+    desktop.allow_postgres_user(tmp_path)
     monkeypatch.setenv("ProgramData", str(tmp_path))
     profile = tmp_path / "ТАТЬЯНА" / "AppData" / "Local" / "Planner"
     profile.mkdir(parents=True)
