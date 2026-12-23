@@ -55,6 +55,7 @@ class Release:
     url: str
     size: int
     sha256: str
+    version: str | None = None
 
 
 def newer_release(data: dict, installed: dict) -> Release | None:
@@ -78,7 +79,8 @@ def newer_release(data: dict, installed: dict) -> Release | None:
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
         ):
             raise ValueError("Некорректные данные обновления")
-        return Release(tag, expected, asset["size"], digest[7:])
+        match = re.match(r"Планер (\d+\.\d+) — ", data.get("name") or "")
+        return Release(tag, expected, asset["size"], digest[7:], match[1] if match else None)
     raise ValueError("В выпуске нет Planner.exe")
 
 
@@ -141,7 +143,8 @@ class DesktopControls:
                 enabled = autostart(self.exe)
             except OSError:
                 enabled = None
-            return {"autostart": enabled, "version": self.installed["tag"] or "Локальная сборка"}
+            version = self.installed.get("version") or self.installed["tag"] or "Локальная сборка"
+            return {"autostart": enabled, "version": version}
 
         def set_autostart(enabled):
             trusted()
@@ -156,7 +159,9 @@ class DesktopControls:
                 with requests.get(LATEST, timeout=(5, 10), allow_redirects=False) as response:
                     response.raise_for_status()
                     self.available = newer_release(response.json(), self.installed)
-                return self.available.tag if self.available else None
+                if self.available:
+                    return {"tag": self.available.tag, "version": self.available.version}
+                return None
 
         def install_update(tag):
             trusted()

@@ -37,7 +37,10 @@ def build():
     if os.getenv("GITHUB_RUN_NUMBER") and os.getenv("GITHUB_RUN_ATTEMPT"):
         tag = f"build-{os.environ['GITHUB_RUN_NUMBER']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     metadata = folder / "build.json"
-    metadata.write_text(json.dumps({"tag": tag, "built_at": time.time()}), encoding="utf-8")
+    version = os.getenv("PLANNER_RELEASE_VERSION") if tag else None
+    metadata.write_text(
+        json.dumps({"tag": tag, "version": version, "built_at": time.time()}), encoding="utf-8"
+    )
     icon = folder / "planner.ico"
     make_icon(icon)
     archive = folder / "postgres.tgz"

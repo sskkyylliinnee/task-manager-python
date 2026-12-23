@@ -615,6 +615,7 @@ let installing = false;
 let offeredBuild = null;
 
 function buildLabel(tag) {
+  if (/^\d+\.\d+$/.test(tag)) return "Версия " + tag;
   return tag.startsWith("build-") ? "Сборка " + tag.slice(6).replace("-", ".") : tag;
 }
 async function loadDesktopSettings() {
@@ -639,7 +640,7 @@ async function saveAutostart() {
 
 function showUpdate() {
   if (!offeredBuild || installing || document.querySelector("dialog[open]:not(#preferences)")) return;
-  $("update-version").textContent = buildLabel(offeredBuild) + " готова к установке.";
+  $("update-version").textContent = buildLabel(offeredBuild.version || offeredBuild.tag) + " готова к установке.";
   $("update-info").textContent = "Установить обновление и перезапустить Планер?";
   $("update-dialog").showModal();
 }
@@ -651,7 +652,7 @@ async function checkUpdates(manual) {
   try {
     offeredBuild = await desktopApi.check_updates();
     $("update-status").textContent = offeredBuild
-      ? "Есть новая версия — " + buildLabel(offeredBuild)
+      ? "Доступно обновление " + (offeredBuild.version || offeredBuild.tag)
       : "Установлена последняя версия.";
     if (manual && !$("preferences").open) offeredBuild = null;
     showUpdate();
@@ -679,7 +680,7 @@ $("install-update").onclick = async () => {
   $("postpone-update").disabled = $("install-update").disabled = true;
   $("update-info").textContent = "Скачиваем и проверяем файл. Планер перезапустится автоматически.";
   try {
-    await desktopApi.install_update(offeredBuild);
+    await desktopApi.install_update(offeredBuild.tag);
   } catch {
     installing = false;
     $("postpone-update").disabled = $("install-update").disabled = false;
