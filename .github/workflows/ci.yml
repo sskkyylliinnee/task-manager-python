@@ -99,8 +99,8 @@ jobs:
       - run: docker compose up --build -d --wait
       - run: |
           curl -fsS http://127.0.0.1:8000/health
-          docker compose exec -T web python -m app.seed
-          curl -fsS http://127.0.0.1:8000/api/stats
+          docker compose exec -T web python -m app.initialize
+          curl -fsS http://127.0.0.1:8000/api/stats | jq -e '.total == 1 and .done == 1 and .archived == 0'
           docker save task-manager-python:latest | gzip > planner-image.tar.gz
       - uses: actions/download-artifact@v4
         with:

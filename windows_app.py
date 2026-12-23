@@ -44,18 +44,11 @@ def data_folder(options: LocalSettings) -> Path:
     return Path(os.environ["LOCALAPPDATA"]) / "Planner"
 
 
-def prepare_database(home: Path, url: str) -> None:
+def prepare_database(url: str) -> None:
     os.environ["DATABASE_URL"] = url
-    from alembic import command
-    from alembic.config import Config
+    from app.initialize import main as initialize
 
-    from app.seed import main as add_examples
-
-    command.upgrade(Config(str(PROJECT / "alembic.ini")), "head")
-    marker = home / "planner-desktop-db" / "demo.done"
-    if not marker.exists():
-        add_examples()
-        marker.touch()
+    initialize()
 
 
 def serve(window, closing, controls):
@@ -155,7 +148,7 @@ def desktop(home: Path, options: LocalSettings, closing, controls):
             if closing.is_set():
                 return
             with local_database(db_home, bin_dir) as url:
-                prepare_database(db_home, url)
+                prepare_database(url)
                 if not closing.is_set():
                     serve(window, closing, controls)
         except (Exception, SystemExit) as exc:

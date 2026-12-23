@@ -9,4 +9,4 @@ COPY app app
 RUN mkdir exports && chown planner exports
 USER planner
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "python -m app.initialize && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

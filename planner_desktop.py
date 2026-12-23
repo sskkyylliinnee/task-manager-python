@@ -337,23 +337,7 @@ def launch(home, bin_dir, stop_requested):
         if stop_requested():
             return
         env["DATABASE_URL"] = url_db
-        run(
-            sys.executable,
-            "-m",
-            "alembic",
-            "upgrade",
-            "head",
-            env=env,
-        )
-        marker = home / "planner-desktop-db" / "demo.done"
-        if not marker.exists():
-            run(
-                sys.executable,
-                "-m",
-                "app.seed",
-                env=env,
-            )
-            marker.touch()
+        run(sys.executable, "-m", "app.initialize", env=env)
         if stop_requested():
             return
         web = None

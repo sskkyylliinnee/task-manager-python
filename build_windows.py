@@ -102,7 +102,6 @@ def build():
         (metadata, "."),
         (icon, "."),
         ("app/static", "app/static"),
-        ("app/demo.json", "app"),
         ("alembic.ini", "."),
         ("migrations/*.py", "migrations"),
         ("migrations/versions/*.py", "migrations/versions"),

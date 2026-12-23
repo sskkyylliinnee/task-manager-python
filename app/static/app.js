@@ -193,6 +193,14 @@ function card(task) {
   const edit = button("", "mini", () => openTask(task), "edit");
   edit.setAttribute("aria-label", "Изменить задачу");
   const desc = el("p", "desc", task.description);
+  if (/^https:\/\/[^\s]+$/i.test(task.description)) {
+    const link = el("a", "", task.description);
+    link.href = task.description;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.draggable = false;
+    if (link.hostname && link.protocol === "https:") desc.replaceChildren(link);
+  }
   const timing = el("span", task.overdue ? "late" : "", dateText(task.due_date));
   timing.prepend(icon(task.overdue ? "clock" : "calendar"));
   const priority = el("span", task.priority, priorities[task.priority]);
@@ -235,7 +243,7 @@ function card(task) {
     item.append(status, quick);
   }
   item.onclick = (e) => {
-    if (!e.target.closest("button,select")) openTask(task);
+    if (!e.target.closest("button,select,a")) openTask(task);
   };
   if (state.mode === "board" && state.view !== "archive") {
     item.draggable = true;

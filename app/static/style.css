@@ -636,6 +636,12 @@ h3 b {
 .desc:empty {
   display: none;
 }
+.desc a {
+  display: inline;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .done .title {
   color: var(--muted);
   text-decoration: line-through;
