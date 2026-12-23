@@ -1,5 +1,6 @@
 """Локальный запуск Планера с отдельной базой PostgreSQL на Windows x64."""
 
+import ctypes
 import hashlib
 import os
 import platform
@@ -41,10 +42,29 @@ def unpack_postgres(archive: Path, destination: Path):
         package.extractall(destination, filter="data")
 
 
+def allow_postgres_user(directory: Path):
+    # При повышенных правах владельцем временных файлов может быть группа
+    # администраторов. PostgreSQL сбрасывает эти права перед запуском.
+    # В новом закрытом каталоге даём доступ явно только текущей учётной записи.
+    if os.name != "nt" or not ctypes.windll.shell32.IsUserAnAdmin():
+        return
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    identity = subprocess.check_output(
+        [system / "whoami.exe", "/user", "/fo", "csv", "/nh"], creationflags=NO_WINDOW
+    )
+    sid = identity.strip().rsplit(b",", 1)[-1].strip(b'"').decode("ascii")
+    subprocess.run(
+        [system / "icacls.exe", directory, "/grant", f"*{sid}:(OI)(CI)F", "/q"],
+        check=True,
+        creationflags=NO_WINDOW,
+    )
+
+
 def install_postgres(home: Path, archive: Path | None = None) -> Path:
     target = home / PG_PACKAGE
     if not target.is_dir():
         with tempfile.TemporaryDirectory(dir=home) as tmp:
+            allow_postgres_user(Path(tmp))
             if archive is None:
                 print("Загрузка PostgreSQL 17 для Windows x64…")
                 archive = Path(tmp) / "postgres.tgz"
@@ -96,6 +116,7 @@ def database_home(home: Path) -> Path:
         raise SystemExit("Задайте PLANNER_HOME с путём из латинских букв.")
     target = Path(tempfile.mkdtemp(prefix="Planner-", dir=root))
     try:
+        allow_postgres_user(target)
         with pointer.open("x", encoding="utf-8") as file:
             file.write(str(target))
     except OSError:
@@ -120,6 +141,7 @@ def init_templates(bin_dir: Path):
         except OSError:
             continue
         with tmp:
+            allow_postgres_user(Path(tmp.name))
             source = Path(tmp.name) / "share"
             shutil.copytree(share, source)
             yield ["-L", source]

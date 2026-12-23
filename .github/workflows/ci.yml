@@ -54,8 +54,13 @@ jobs:
         run: |
           python -m pytest -q tests/test_launcher.py --basetemp=build/pg-tests
           if ($LASTEXITCODE -ne 0) {
-            Get-ChildItem build/pg-tests -Recurse -Filter planner-desktop.log |
+            Get-ChildItem build/pg-tests/test_windows_unicode_profile* -Recurse -Filter planner-desktop.log |
               ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 }
+            Get-ChildItem build/pg-tests -Recurse -Filter initdb.exe | ForEach-Object {
+              Get-Acl $_.FullName | Format-List Owner, Sddl
+              & $_.FullName --version
+            }
+            Get-Item "$env:SystemRoot/System32/msvcp140.dll", "$env:SystemRoot/System32/vcruntime140.dll"
             exit 1
           }
       - run: Rename-Item -LiteralPath 'dist/Планер.exe' -NewName 'Planner.exe'
