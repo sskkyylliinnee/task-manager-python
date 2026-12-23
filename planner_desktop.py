@@ -4,6 +4,7 @@ import hashlib
 import os
 import platform
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -55,6 +56,103 @@ def install_postgres(home: Path, archive: Path | None = None) -> Path:
             unpack_postgres(archive, Path(tmp))
             (Path(tmp) / "package" / "native").rename(target)
     return target / "bin"
+
+
+def native_path(path: Path) -> bool:
+    """Утилиты PostgreSQL под Windows читают аргументы в системной кодировке."""
+    if os.name != "nt":
+        return True
+    try:
+        return str(path).encode("mbcs", "strict").decode("mbcs") == str(path)
+    except UnicodeError:
+        return False
+
+
+def database_home(home: Path) -> Path:
+    """Не переключаем существующую доску на пустую базу при смене локали."""
+    home.mkdir(parents=True, exist_ok=True)
+    pointer = home / "postgres-location.txt"
+    data = home / "planner-desktop-db"
+    if pointer.exists():
+        target = Path(pointer.read_text(encoding="utf-8").strip())
+        if (
+            target.parent != Path(os.environ["ProgramData"])
+            or not target.name.startswith("Planner-")
+            or not target.is_absolute()
+            or target.is_symlink()
+            or target.is_junction()
+            or not target.is_dir()
+        ):
+            raise SystemExit(f"Папка базы недоступна. Проверьте {pointer}")
+        return target
+    if native_path(home):
+        return home
+    if data.is_dir() and any(data.iterdir()):
+        raise SystemExit(f"Windows не может передать путь к существующей базе PostgreSQL: {data}")
+    # При несовместимой кодовой странице даже --pwfile получает вместо букв '?'.
+    # mkdtemp создаёт уникальный каталог с правами текущего пользователя.
+    root = Path(os.environ["ProgramData"])
+    if not root.is_absolute() or not str(root).isascii():
+        raise SystemExit("Задайте PLANNER_HOME с путём из латинских букв.")
+    target = Path(tempfile.mkdtemp(prefix="Planner-", dir=root))
+    try:
+        with pointer.open("x", encoding="utf-8") as file:
+            file.write(str(target))
+    except OSError:
+        target.rmdir()
+        raise
+    return target
+
+
+@contextmanager
+def init_templates(bin_dir: Path):
+    # initdb включает абсолютное имя sql_features.txt в COPY. Сервер читает
+    # SQL в UTF-8, а Windows передаёт этот путь в системной кодировке.
+    share = bin_dir.parent / "share"
+    if os.name != "nt" or str(share).isascii():
+        yield []
+        return
+    for root in (tempfile.gettempdir(), os.getenv("ProgramData")):
+        if not root or not root.isascii() or not Path(root).is_absolute():
+            continue
+        try:
+            tmp = tempfile.TemporaryDirectory(prefix="planner-init-", dir=root)
+        except OSError:
+            continue
+        with tmp:
+            source = Path(tmp.name) / "share"
+            shutil.copytree(share, source)
+            yield ["-L", source]
+            return
+    raise SystemExit("Нет доступной временной папки с путём латиницей для запуска PostgreSQL.")
+
+
+def initialize_database(bin_dir: Path, data: Path, password_file: Path):
+    with init_templates(bin_dir) as extra:
+        result = subprocess.run(
+            [
+                bin_dir / "initdb.exe",
+                "-D",
+                data,
+                "-U",
+                "planner",
+                "--auth=scram-sha-256",
+                "--pwfile=" + str(password_file),
+                "-E",
+                "UTF8",
+                "--locale=C",
+                *extra,
+            ],
+            capture_output=True,
+            creationflags=NO_WINDOW,
+        )
+    if result.returncode:
+        log = data.parent / "planner-desktop.log"
+        encoding = "mbcs" if os.name == "nt" else "utf-8"
+        with log.open("a", encoding="utf-8") as file:
+            file.write(f"\ninitdb (код {result.returncode})\n")
+            file.write((result.stdout + result.stderr).decode(encoding, errors="replace"))
+        raise SystemExit(f"Не удалось создать базу PostgreSQL. Подробности в файле {log}")
 
 
 def port():
@@ -111,8 +209,7 @@ def main():
         raise SystemExit("Для этого способа запуска нужна Windows x64.")
     os.chdir(PROJECT)
     options = LocalSettings()
-    home = options.home.resolve()
-    home.mkdir(parents=True, exist_ok=True)
+    home = database_home(options.home.resolve())
     bin_dir = options.pg_bin or install_postgres(home)
     if not (bin_dir / "pg_ctl.exe").is_file():
         raise SystemExit(f"В {bin_dir} нет pg_ctl.exe. Проверьте PLANNER_PG_BIN.")
@@ -152,18 +249,7 @@ def local_database(home: Path, bin_dir: Path):
     if not (data / "PG_VERSION").exists():
         if not password_file.exists():
             password_file.write_text(secrets.token_hex(24), encoding="ascii")
-        run(
-            bin_dir / "initdb.exe",
-            "-D",
-            data,
-            "-U",
-            "planner",
-            "--auth=scram-sha-256",
-            "--pwfile=" + str(password_file),
-            "-E",
-            "UTF8",
-            "--locale=C",
-        )
+        initialize_database(bin_dir, data, password_file)
     db_port = port()
     # PostgreSQL работает отдельно от консоли, чтобы остановкой управлял pg_ctl.
     run(

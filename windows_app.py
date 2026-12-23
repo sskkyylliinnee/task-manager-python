@@ -12,7 +12,7 @@ from pathlib import Path
 import webview
 
 from desktop_controls import DesktopControls
-from planner_desktop import PROJECT, LocalSettings, install_postgres, local_database
+from planner_desktop import PROJECT, LocalSettings, database_home, install_postgres, local_database
 
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).parent if FROZEN else PROJECT
@@ -37,7 +37,9 @@ def data_folder(options: LocalSettings) -> Path:
     if "home" in options.model_fields_set:
         return (APP_DIR / options.home).resolve()
     local = APP_DIR / ".planner"
-    if (local / "planner-desktop-db" / "PG_VERSION").exists():
+    if (local / "planner-desktop-db" / "PG_VERSION").exists() or (
+        local / "postgres-location.txt"
+    ).exists():
         return local
     return Path(os.environ["LOCALAPPDATA"]) / "Planner"
 
@@ -142,17 +144,18 @@ def desktop(home: Path, options: LocalSettings, closing, controls):
                 raise RuntimeError("Проверьте установку Microsoft Edge WebView2 Runtime.")
             if closing.is_set():
                 return
+            db_home = database_home(home)
             if options.pg_bin:
                 bin_dir = (APP_DIR / options.pg_bin).resolve()
             else:
                 archive = PROJECT / "postgres.tgz" if FROZEN else None
-                bin_dir = install_postgres(home, archive)
+                bin_dir = install_postgres(db_home, archive)
             if not (bin_dir / "pg_ctl.exe").is_file():
                 raise RuntimeError("Не найден PostgreSQL 17. Проверьте PLANNER_PG_BIN.")
             if closing.is_set():
                 return
-            with local_database(home, bin_dir) as url:
-                prepare_database(home, url)
+            with local_database(db_home, bin_dir) as url:
+                prepare_database(db_home, url)
                 if not closing.is_set():
                     serve(window, closing, controls)
         except (Exception, SystemExit) as exc:

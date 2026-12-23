@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -66,3 +68,66 @@ def test_shutdown_after_startup_failure(tmp_path):
     ):
         pytest.fail("Ожидалась ошибка подключения")
     stop.assert_called_once_with([tmp_path / "pg_ctl.exe", "-D", data], data, 23)
+
+
+def test_first_run_on_incompatible_windows_path(tmp_path, monkeypatch):
+    common = tmp_path / "common"
+    common.mkdir()
+    monkeypatch.setenv("ProgramData", str(common))
+    profile = tmp_path / "ТАТЬЯНА"
+    profile.mkdir()
+    (profile / "planner-desktop.pass").write_text("previous attempt")
+    with patch.object(desktop, "native_path", return_value=False):
+        actual = desktop.database_home(profile)
+    assert actual.parent == common
+    assert desktop.database_home(profile) == actual
+    assert (profile / "planner-desktop.pass").read_text() == "previous attempt"
+    actual.rmdir()
+    with pytest.raises(SystemExit, match="Папка базы недоступна"):
+        desktop.database_home(profile)
+
+
+def test_no_fallback_over_existing_database(tmp_path):
+    data = tmp_path / "planner-desktop-db"
+    data.mkdir()
+    (data / "PG_VERSION").write_text("17")
+    with (
+        patch.object(desktop, "native_path", return_value=False),
+        pytest.raises(SystemExit, match="существующей"),
+    ):
+        desktop.database_home(tmp_path)
+    assert not (tmp_path / "postgres-location.txt").exists()
+
+
+def test_initdb_error_logged(tmp_path):
+    with patch.object(desktop.subprocess, "run") as run:
+        run.return_value.returncode = 1
+        run.return_value.stdout = b""
+        run.return_value.stderr = b"FATAL: could not initialize database"
+        with pytest.raises(SystemExit, match="planner-desktop.log"):
+            desktop.initialize_database(tmp_path, tmp_path / "data", tmp_path / "secret.pass")
+    assert "FATAL: could not initialize database" in (tmp_path / "planner-desktop.log").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or not Path("build/postgres.tgz").is_file(),
+    reason="Windows с пакетом PostgreSQL после сборки",
+)
+def test_windows_unicode_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("ProgramData", str(tmp_path))
+    profile = tmp_path / "ТАТЬЯНА" / "AppData" / "Local" / "Planner"
+    profile.mkdir(parents=True)
+    (profile / "planner-desktop.pass").write_text("test-only")
+    home = desktop.database_home(profile)
+    binary = desktop.install_postgres(home, Path("build/postgres.tgz"))
+    for attempt in range(2):
+        assert desktop.database_home(profile) == home
+        with desktop.local_database(home, binary) as url:
+            with desktop.psycopg.connect(url.replace("postgresql+psycopg", "postgresql")) as conn:
+                if not attempt:
+                    conn.execute("CREATE TABLE sample (title text)")
+                    conn.execute("INSERT INTO sample VALUES ('Проверка')")
+                assert conn.execute("SELECT title FROM sample").fetchone() == ("Проверка",)
+        assert not desktop.postgres_pid(home / "planner-desktop-db")

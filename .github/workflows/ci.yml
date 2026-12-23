@@ -48,8 +48,9 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: python -m pip install -r requirements-windows.txt
+      - run: python -m pip install -r requirements-windows.txt -r requirements-dev.txt
       - run: python build_windows.py
+      - run: python -m pytest -q tests/test_launcher.py
       - run: Rename-Item -LiteralPath 'dist/Планер.exe' -NewName 'Planner.exe'
       - uses: actions/upload-artifact@v4
         with:
