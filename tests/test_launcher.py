@@ -7,6 +7,30 @@ import pytest
 import planner_desktop as desktop
 
 
+def test_install_retries_temporary_windows_lock(tmp_path):
+    busy = PermissionError()
+    busy.winerror = 5
+    with (
+        patch.object(Path, "rename", side_effect=[busy, None]) as rename,
+        patch.object(desktop.time, "sleep") as sleep,
+    ):
+        desktop.finish_install(tmp_path / "native", tmp_path / "postgres")
+    assert rename.call_count == 2
+    sleep.assert_called_once()
+
+
+def test_install_reports_persistent_lock(tmp_path):
+    busy = PermissionError()
+    busy.winerror = 32
+    with (
+        patch.object(Path, "rename", side_effect=busy) as rename,
+        patch.object(desktop.time, "sleep"),
+        pytest.raises(PermissionError),
+    ):
+        desktop.finish_install(tmp_path / "native", tmp_path / "postgres")
+    assert 1 < rename.call_count <= 10
+
+
 def test_reject_corrupt_package(tmp_path):
     archive = tmp_path / "postgres.tgz"
     archive.write_bytes(b"partial download")

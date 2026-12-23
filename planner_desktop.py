@@ -60,6 +60,20 @@ def allow_postgres_user(directory: Path):
     )
 
 
+def finish_install(source: Path, target: Path):
+    # Windows может ненадолго заблокировать только что распакованные файлы.
+    # Повторяем только переименование, не скачивая и не распаковывая их заново.
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.6, 3.2):
+        try:
+            source.rename(target)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or target.exists():
+                raise
+            time.sleep(delay)
+    source.rename(target)
+
+
 def install_postgres(home: Path, archive: Path | None = None) -> Path:
     target = home / PG_PACKAGE
     if not target.is_dir():
@@ -74,7 +88,7 @@ def install_postgres(home: Path, archive: Path | None = None) -> Path:
                         for part in response.iter_content(1024 * 1024):
                             file.write(part)
             unpack_postgres(archive, Path(tmp))
-            (Path(tmp) / "package" / "native").rename(target)
+            finish_install(Path(tmp) / "package" / "native", target)
     return target / "bin"
 
 
