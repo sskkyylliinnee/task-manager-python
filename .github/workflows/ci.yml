@@ -50,7 +50,14 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: python -m pip install -r requirements-windows.txt -r requirements-dev.txt
       - run: python build_windows.py
-      - run: python -m pytest -q tests/test_launcher.py
+      - name: Test Windows launcher and database restart
+        run: |
+          python -m pytest -q tests/test_launcher.py --basetemp=build/pg-tests
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem build/pg-tests -Recurse -Filter planner-desktop.log |
+              ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 }
+            exit 1
+          }
       - run: Rename-Item -LiteralPath 'dist/Планер.exe' -NewName 'Planner.exe'
       - uses: actions/upload-artifact@v4
         with:
