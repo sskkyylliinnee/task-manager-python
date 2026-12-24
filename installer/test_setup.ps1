@@ -47,9 +47,13 @@ Set-Content -LiteralPath $keep -Value 'preserve'
 Invoke-PlannerSetupTest $setup 'enable' ($options + '/TASKS="autostart,desktopicon"')
 if ((Read-PlannerStartup) -ne ('"' + $exe + '"')) { throw 'Autostart command mismatch' }
 if (!(Test-Path $desktop)) { throw 'Missing desktop shortcut' }
-if ((New-Object -ComObject WScript.Shell).CreateShortcut($desktop).TargetPath -ne $exe) {
-    throw 'Desktop shortcut target mismatch'
-}
+# Ask Windows Shell for the Unicode path. Compare files even if the shell returns an 8.3 alias.
+$shell = New-Object -ComObject Shell.Application
+$desktopFolder = $shell.NameSpace((Split-Path -Parent $desktop))
+$destination = $desktopFolder.ParseName((Split-Path -Leaf $desktop)).GetLink.Path
+Write-Host "Desktop shortcut points to '$destination', expected '$exe'"
+python -c "import os, sys; sys.exit(0 if os.path.samefile(sys.argv[1], sys.argv[2]) else 1)" "$destination" "$exe"
+if ($LASTEXITCODE -ne 0) { throw 'Desktop shortcut target mismatch' }
 $runtime = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $versions = @(("HKCU:\" + $runtime), ("HKLM:\SOFTWARE\WOW6432Node\" + $runtime.Substring(9)))
 $found = foreach ($key in $versions) {
