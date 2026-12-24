@@ -8,13 +8,14 @@ $target = Join-Path $root 'Планер для теста'
 $dist = Join-Path $PSScriptRoot '..\dist'
 $setup = Join-Path $dist 'PlannerSetup.exe'
 $exe = Join-Path $target 'Planner.exe'
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runKey = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName = 'Planner.Tasks.Desktop'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\skyline.Planner.Desktop_is1'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Планер.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Планер.lnk'
 
 function Read-PlannerStartup {
-    Get-ItemPropertyValue -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+    [Microsoft.Win32.Registry]::GetValue($runKey, $runName, $null)
 }
 
 function Invoke-PlannerSetupTest([string]$File, [string]$Step, [string]$Options) {
@@ -28,13 +29,14 @@ function Invoke-PlannerSetupTest([string]$File, [string]$Step, [string]$Options)
     Select-String -LiteralPath $log -Pattern 'WebView2|bootstrapper' | ForEach-Object { Write-Host $_.Line }
 }
 
-if ((Read-PlannerStartup) -or (Test-Path $uninstallKey) -or (Test-Path $shortcut)) {
+if ((Read-PlannerStartup) -or (Test-Path $uninstallKey) -or (Test-Path $shortcut) -or (Test-Path $desktop)) {
     throw 'Runner has a previous Planner installation.'
 }
 New-Item -ItemType Directory -Path $root | Out-Null
 $options = '/DIR="' + $target + '" '
 Invoke-PlannerSetupTest $setup 'install' $options
 if (Read-PlannerStartup) { throw 'Autostart must be opt-in' }
+if (Test-Path $desktop) { throw 'Desktop shortcut must be opt-in' }
 if (!(Test-Path $shortcut) -or !(Test-Path $uninstallKey)) { throw 'Missing installation entry' }
 if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $dist 'Planner.exe')).Hash) {
     throw 'Installed EXE differs from the release'
@@ -42,17 +44,21 @@ if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $dist 'Planner.exe')).
 
 $keep = Join-Path $target 'user-file.txt'
 Set-Content -LiteralPath $keep -Value 'preserve'
-Invoke-PlannerSetupTest $setup 'enable' ($options + '/TASKS="autostart"')
+Invoke-PlannerSetupTest $setup 'enable' ($options + '/TASKS="autostart,desktopicon"')
 if ((Read-PlannerStartup) -ne ('"' + $exe + '"')) { throw 'Autostart command mismatch' }
+if (!(Test-Path $desktop)) { throw 'Missing desktop shortcut' }
+if ((New-Object -ComObject WScript.Shell).CreateShortcut($desktop).TargetPath -ne $exe) {
+    throw 'Desktop shortcut target mismatch'
+}
 $runtime = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $versions = @(("HKCU:\" + $runtime), ("HKLM:\SOFTWARE\WOW6432Node\" + $runtime.Substring(9)))
 $found = foreach ($key in $versions) {
-    Get-ItemPropertyValue -Path $key -Name pv -ErrorAction SilentlyContinue
+    (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).pv
 }
 if (!($found | Where-Object { [version]$_ -gt [version]'0.0.0.0' })) { throw 'WebView2 missing' }
 Invoke-PlannerSetupTest (Join-Path $target 'unins000.exe') 'uninstall' ''
-if ((Test-Path $exe) -or (Test-Path $shortcut) -or (Test-Path $uninstallKey) -or (Read-PlannerStartup)) {
+if ((Test-Path $exe) -or (Test-Path $shortcut) -or (Test-Path $desktop) -or (Test-Path $uninstallKey) -or (Read-PlannerStartup)) {
     throw 'Incomplete removal'
 }
 if (!(Test-Path $keep)) { throw 'Uninstaller deleted unrelated data' }
-Write-Host 'Installation, WebView2, autostart, uninstall and data preservation passed.'
+Write-Host 'Installation, WebView2, desktop shortcut, autostart, uninstall and data preservation passed.'
