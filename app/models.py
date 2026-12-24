@@ -48,6 +48,11 @@ class Preferences(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     theme: Mapped[str] = mapped_column(String(5), server_default="light")
     archive_days: Mapped[int] = mapped_column(server_default="1")
+    auto_archive: Mapped[bool] = mapped_column(server_default=text("true"))
+
+    @property
+    def archive_delay(self) -> int | None:
+        return self.archive_days if self.auto_archive else None
 
 
 class Task(Base):
@@ -57,9 +62,9 @@ class Task(Base):
         CheckConstraint("status IN ('todo','doing','done')", name="ck_tasks_status"),
         CheckConstraint("priority IN ('low','medium','high')", name="ck_tasks_priority"),
         CheckConstraint(
-            "(status = 'done' AND completed_at IS NOT NULL AND archive_at IS NOT NULL "
-            "AND archive_at >= completed_at AND (restored_at IS NULL OR "
-            "restored_at BETWEEN completed_at AND archive_at)) OR "
+            "(status = 'done' AND completed_at IS NOT NULL "
+            "AND (restored_at IS NULL OR restored_at >= completed_at) "
+            "AND (archive_at IS NULL OR archive_at >= coalesce(restored_at, completed_at))) OR "
             "(status <> 'done' AND completed_at IS NULL AND restored_at IS NULL)",
             name="ck_tasks_archive",
         ),
@@ -85,11 +90,11 @@ class Task(Base):
     )
     project: Mapped[Project | None] = relationship(lazy="raise")
 
-    def complete(self, now: datetime, days: int) -> None:
+    def complete(self, now: datetime, days: int | None) -> None:
         self.status = Status.DONE
         self.restored_at = None
         self.completed_at = now
-        self.archive_at = now + timedelta(days=days)
+        self.archive_at = now + timedelta(days=days) if days is not None else None
 
     def reopen(self, status: Status) -> None:
         self.status = status
@@ -98,10 +103,10 @@ class Task(Base):
     def archived(self, now: datetime) -> bool:
         return self.archive_at is not None and self.archive_at <= now
 
-    def restore(self, now: datetime, days: int) -> None:
+    def restore(self, now: datetime, days: int | None) -> None:
         if self.status == Status.DONE:
             self.restored_at = now
-            self.archive_at = now + timedelta(days=days)
+            self.archive_at = now + timedelta(days=days) if days is not None else None
         else:
             self.archive_at = None
 

@@ -37,6 +37,7 @@ class BoardSettings(Input):
     model_config = ConfigDict(from_attributes=True)
     theme: Literal["light", "dark"]
     archive_days: int = Field(strict=True, ge=1, le=365)
+    auto_archive: bool = Field(default=True, strict=True)
 
 
 class ProjectCreate(Input):

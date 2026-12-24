@@ -24,7 +24,7 @@ def seed(db: Session, day: date, source: Path = DEMO) -> int:
     existing = set(
         db.execute(select(Task.title, Task.project_id).where(Task.title.in_(titles))).tuples()
     )
-    days = db.get(Preferences, 1, with_for_update={"read": True}).archive_days
+    days = db.get(Preferences, 1, with_for_update={"read": True}).archive_delay
     added = 0
     for row in rows:
         name = row.pop("project")

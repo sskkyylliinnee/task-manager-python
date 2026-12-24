@@ -23,7 +23,7 @@ def initialize(connection: Connection) -> None:
     if first_launch:
         with Session(connection) as db, db.begin():
             task = Task(title="Скачать Планер", description=REPOSITORY_URL)
-            task.complete(utc_now(), db.get(Preferences, 1).archive_days)
+            task.complete(utc_now(), db.get(Preferences, 1).archive_delay)
             db.add(task)
 
 

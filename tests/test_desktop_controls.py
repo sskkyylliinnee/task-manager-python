@@ -67,13 +67,17 @@ def test_integrity_and_cancel(tmp_path):
     response = Mock(url=item.url)
     stop = threading.Event()
     with patch("desktop_controls.requests.get", return_value=nullcontext(response)):
-        response.iter_content.return_value = [CONTENT]
-        download(item, tmp_path / "good", stop)
+        values = []
+        response.iter_content.return_value = [CONTENT[:5], CONTENT[5:]]
+        download(item, tmp_path / "good", stop, values.append)
+        assert values == [0, 90 * 5 // len(CONTENT), 90, 99, 100]
         assert (tmp_path / "good").read_bytes() == CONTENT
         for index, bad in enumerate([CONTENT[:-1], b"X" + CONTENT[1:], CONTENT + b"X"]):
             response.iter_content.return_value = [bad]
+            values.clear()
             with pytest.raises(ValueError):
-                download(item, tmp_path / str(index), stop)
+                download(item, tmp_path / str(index), stop, values.append)
+            assert 100 not in values
         stop.set()
         with pytest.raises(InterruptedError):
             download(item, tmp_path / "cancel", stop)

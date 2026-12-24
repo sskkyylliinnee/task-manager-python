@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -84,24 +85,48 @@ def newer_release(data: dict, installed: dict) -> Release | None:
     raise ValueError("В выпуске нет Planner.exe")
 
 
-def download(release: Release, target: Path, closing: threading.Event) -> None:
-    digest = hashlib.sha256()
+def download(
+    release: Release,
+    target: Path,
+    closing: threading.Event,
+    progress: Callable[[int], None] | None = None,
+) -> None:
+    last = -1
+
+    def report(percent: int):
+        nonlocal last
+        if closing.is_set():
+            raise InterruptedError
+        if progress and percent != last:
+            progress(percent)
+            last = percent
+
+    report(0)
     size = 0
     with requests.get(release.url, stream=True, timeout=(8, 30)) as response:
         response.raise_for_status()
         if not response.url.startswith("https://"):
             raise ValueError("Небезопасный адрес загрузки")
         with target.open("xb") as file:
-            for chunk in response.iter_content(512 * 1024):
+            for chunk in response.iter_content(128 * 1024):
                 if closing.is_set():
                     raise InterruptedError
                 size += len(chunk)
                 if size > release.size:
                     raise ValueError("Размер файла не совпадает")
-                digest.update(chunk)
                 file.write(chunk)
-    if size != release.size or digest.hexdigest() != release.sha256:
+                report(90 * size // release.size)
+    if size != release.size:
+        raise ValueError("Размер файла не совпадает")
+    # Последние 10% — проверка записанного файла. До сверки хеша не показываем 100%.
+    digest = hashlib.sha256()
+    with target.open("rb") as file:
+        while chunk := file.read(512 * 1024):
+            digest.update(chunk)
+            report(90 + min(9, 10 * file.tell() // release.size))
+    if digest.hexdigest() != release.sha256:
         raise ValueError("Контрольная сумма файла не совпадает")
+    report(100)
 
 
 def replace_executable(exe: Path, staged: Path, sha256: str):
@@ -165,13 +190,18 @@ class DesktopControls:
 
         def install_update(tag):
             trusted()
+
+            def progress(percent):
+                window.run_js(f"updateProgress({percent})")
+
             with self.lock:
                 release = self.available
                 if self.pending or not release or release.tag != tag:
                     raise ValueError("Проверьте обновления ещё раз")
                 folder = tempfile.TemporaryDirectory(prefix=".planner-update-", dir=self.exe.parent)
                 try:
-                    download(release, Path(folder.name) / "Planner.exe", self.closing)
+                    download(release, Path(folder.name) / "Planner.exe", self.closing, progress)
+                    self.closing.wait(0.35)
                     trusted()
                 except Exception:
                     folder.cleanup()

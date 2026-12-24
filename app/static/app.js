@@ -575,6 +575,17 @@ function updateUnit() {
   $("unit").textContent = { one: "день", few: "дня" }[form] || "дней";
 }
 $("archive-days").oninput = updateUnit;
+function showArchiveOptions() {
+  const enabled = $("auto-archive").checked;
+  $("archive-days").disabled = !enabled;
+  $("archive-period").hidden = !enabled;
+  $("archive-explanation").textContent = !enabled
+    ? "Задачи останутся на доске. Кнопка «В архив» доступна при любом статусе."
+    : state.preferences.auto_archive
+      ? "От 1 до 365 дней после выполнения или возврата на доску. Задачи в архиве останутся там."
+      : "Для выполненных задач на доске отсчёт начнётся после сохранения настроек.";
+}
+$("auto-archive").onchange = showArchiveOptions;
 $("settings").onclick = async () => {
   try {
     const prefs = await request("settings");
@@ -582,6 +593,8 @@ $("settings").onclick = async () => {
     const form = $("settings-form");
     form.elements.theme.value = prefs.theme;
     $("archive-days").value = prefs.archive_days;
+    $("auto-archive").checked = prefs.auto_archive;
+    showArchiveOptions();
     updateUnit();
     form.querySelector(".error").textContent = "";
     $("side").classList.remove("open");
@@ -596,7 +609,8 @@ $("settings-form").onchange = (e) => {
 };
 $("preferences").onclose = () => applyTheme(state.preferences.theme);
 handleForm("settings-form", async (fields) => {
-  fields.archive_days = Number(fields.archive_days);
+  fields.auto_archive = $("auto-archive").checked;
+  fields.archive_days = fields.auto_archive ? Number(fields.archive_days) : state.preferences.archive_days;
   await saveAutostart();
   setPreferences(await request("settings", "PUT", fields));
   toast("Настройки сохранены");
@@ -648,6 +662,8 @@ async function saveAutostart() {
 
 function showUpdate() {
   if (!offeredBuild || installing || document.querySelector("dialog[open]:not(#preferences)")) return;
+  $("update-progress").hidden = true;
+  $("update-heading").textContent = "Доступно обновление";
   $("update-version").textContent = buildLabel(offeredBuild.version || offeredBuild.tag) + " готова к установке.";
   $("update-info").textContent = "Установить обновление и перезапустить Планер?";
   $("update-dialog").showModal();
@@ -682,15 +698,29 @@ $("update-dialog").onclose = () => {
 document.addEventListener("close", (event) => {
   if (event.target !== $("update-dialog")) showUpdate();
 }, true);
+function updateProgress(percent) {
+  if (!installing) return;
+  $("update-bar").value = percent;
+  $("update-percent").textContent = percent + "%";
+  $("update-info").textContent = percent === 100
+    ? "Файл проверен. Перезапускаем Планер…"
+    : percent >= 90 ? "Проверяем файл обновления…"
+    : percent > 0 ? "Скачиваем обновление…" : "Подключаемся к GitHub…";
+}
 $("install-update").onclick = async () => {
   if (!offeredBuild || installing) return;
   installing = true;
   $("postpone-update").disabled = $("install-update").disabled = true;
-  $("update-info").textContent = "Скачиваем и проверяем файл. Планер перезапустится автоматически.";
+  $("update-heading").textContent = "Обновляем Планер";
+  $("update-version").textContent = buildLabel(offeredBuild.version || offeredBuild.tag);
+  $("update-progress").hidden = false;
+  updateProgress(0);
   try {
     await desktopApi.install_update(offeredBuild.tag);
   } catch {
     installing = false;
+    $("update-progress").hidden = true;
+    $("update-heading").textContent = "Обновление прервано";
     $("postpone-update").disabled = $("install-update").disabled = false;
     $("update-info").textContent =
       "Не удалось установить обновление. Проверьте подключение и доступ к папке приложения.";

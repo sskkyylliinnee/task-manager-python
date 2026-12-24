@@ -129,7 +129,11 @@
             >
           </div>
         </fieldset>
-        <div class="archive-option">
+        <label class="switch-row archive-toggle">
+          Автоархивация выполненных задач
+          <input id="auto-archive" type="checkbox" role="switch" aria-describedby="archive-explanation" />
+        </label>
+        <div class="archive-option" id="archive-period">
           <label for="archive-days" data-icon="archive">Переносить в архив через</label>
           <div class="days-input">
             <input
@@ -144,12 +148,9 @@
             /><span id="unit">день</span>
           </div>
         </div>
-        <p class="hint" id="archive-explanation">
-          От 1 до 365 дней после выполнения. Новый срок применяется и к выполненным задачам на
-          доске. Задачи в архиве останутся там.
-        </p>
+        <p class="hint" id="archive-explanation"></p>
         <div id="desktop-options" hidden>
-          <label class="login-option">
+          <label class="switch-row">
             Запускать при входе в Windows
             <input id="login-start" type="checkbox" role="switch" />
           </label>
@@ -160,6 +161,12 @@
           </div>
           <p id="update-status" class="hint" role="status"></p>
         </div>
+        <section class="about" aria-labelledby="about-title">
+          <h3 id="about-title">О приложении</h3>
+          <p>Разработчик <a href="https://github.com/sskkyylliinnee" target="_blank" rel="noopener noreferrer">skyline</a></p>
+          <p>Для пожеланий <a href="mailto:sskkyylliinnee134@gmail.com" target="_blank" rel="noopener">sskkyylliinnee134@gmail.com</a></p>
+          <p class="hint">© 2026 skyline. Все права защищены.</p>
+        </section>
         <p class="error" role="alert"></p>
         <footer>
           <button type="button" class="cancel">Отмена</button
@@ -170,6 +177,10 @@
     <dialog id="update-dialog" aria-labelledby="update-heading">
       <h2 id="update-heading">Доступно обновление</h2>
       <p id="update-version"></p>
+      <div id="update-progress" hidden>
+        <progress id="update-bar" value="0" max="100" aria-label="Ход обновления"></progress>
+        <span id="update-percent" aria-hidden="true">0%</span>
+      </div>
       <p class="hint" id="update-info" role="status">
         Установить обновление и перезапустить Планер?
       </p>

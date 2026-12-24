@@ -9,27 +9,32 @@ from pathlib import Path
 
 # Уже опубликованные EXE сравнивают технические теги build-N-M.
 LEGACY = {f"build-{i}-1": f"{i}.1" for i in range(1, 9)}
-LEGACY.update({"build-12-1": "8.2", "build-13-1": "8.3"})
+LEGACY.update({"build-12-1": "8.2", "build-13-1": "8.3", "build-15-1": "8.4"})
 RELEASES = "repos/{owner}/{repo}/releases"
 
 
-def number(version):
-    return tuple(map(int, version.split(".")))
+def release_order(version):
+    major, minor = map(int, version.split("."))
+    # Серия 0.x идёт после всех исторических бета-версий.
+    return major == 0, major, minor
 
 
 def read_changes(text):
     entries = {}
     for part in re.split(r"^## ", text, flags=re.MULTILINE)[1:]:
         heading, _, notes = part.partition("\n")
+        heading = heading.removeprefix("Бета ")
         version, separator, title = heading.partition(" — ")
-        if not (re.fullmatch(r"[1-9]\d*\.[1-9]\d*", version) and separator and title.strip()):
+        beta = version in LEGACY.values()
+        if not ((beta or re.fullmatch(r"0\.[1-9]\d*", version)) and separator and title.strip()):
             raise ValueError(f"Проверьте заголовок выпуска {heading}")
         if not notes.strip().startswith("- "):
             raise ValueError(f"Добавьте список изменений для {version}")
         if version in entries:
             raise ValueError(f"Повторяющийся номер {version}")
-        entries[version] = (f"Планер {heading}", notes.strip())
-    if not entries or list(entries) != sorted(entries, key=number, reverse=True):
+        prefix = "Бета · " if beta else ""
+        entries[version] = (f"{prefix}Планер {heading}", notes.strip())
+    if not entries or list(entries) != sorted(entries, key=release_order, reverse=True):
         raise ValueError("Расположите выпуски от нового к старому")
     return entries
 
@@ -40,7 +45,7 @@ def description(entries, version, tag):
     title, notes = entries[version]
     heading = f"Изменения после {previous[0]}" if previous else "Что вошло в первую версию"
     files = "Docker-образ для Linux x64"
-    if number(version) >= (7, 1):
+    if release_order(version) >= release_order("7.1"):
         files = "`Planner.exe` для Windows x64 и " + files
     repo = os.environ["GITHUB_REPOSITORY"]
     link = f"https://github.com/{repo}/blob/{tag}/README.md"
@@ -55,7 +60,7 @@ def plan(entries, releases):
         if item["draft"] or item["prerelease"]:
             continue
         tag = item["tag_name"]
-        match = re.match(r"Планер (\d+\.\d+) — ", item["name"] or "")
+        match = re.match(r"(?:Бета · )?Планер (\d+\.\d+) — ", item["name"] or "")
         version = LEGACY.get(tag) or (match and match[1])
         if version not in entries or version in published:
             raise ValueError(f"Проверьте версию релиза {tag} в CHANGELOG.md")
@@ -64,7 +69,7 @@ def plan(entries, releases):
         if title != item["name"] or body != (item["body"] or "").replace("\r\n", "\n").strip():
             edits.append((item["id"], title, body))
     missing = set(entries) - published
-    if missing and missing != {next(iter(entries))}:
+    if missing and (missing != {next(iter(entries))} or not next(iter(entries)).startswith("0.")):
         raise ValueError("Для публикации добавьте ровно одну новую версию в начало CHANGELOG.md")
     return edits, bool(missing)
 

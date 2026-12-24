@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -39,17 +39,26 @@ def save_settings(body: BoardSettings, db: SessionDep, now: Now) -> BoardSetting
     with db.begin():
         prefs = db.get(Preferences, 1, with_for_update=True)
         prefs.theme = body.theme
-        if prefs.archive_days != body.archive_days:
-            prefs.archive_days = body.archive_days
-            # Меняем только будущие сроки. Уже архивные задачи остаются в архиве.
-            period = literal_column("interval '24 hours'") * body.archive_days
+        previous = prefs.archive_delay
+        prefs.archive_days = body.archive_days
+        if "auto_archive" in body.model_fields_set:
+            prefs.auto_archive = body.auto_archive
+        if previous != prefs.archive_delay:
+            # Не трогаем архив. При включении даём полный срок даже давним задачам.
+            if not prefs.auto_archive:
+                deadline = None
+            elif previous is None:
+                deadline = now + timedelta(days=prefs.archive_days)
+            else:
+                shift = literal_column("interval '24 hours'") * (prefs.archive_days - previous)
+                deadline = Task.archive_at + shift
             db.execute(
                 update(Task)
-                .where(Task.archive_at > now)
-                .values(archive_at=func.coalesce(Task.restored_at, Task.completed_at) + period)
+                .where(Task.status == Status.DONE, outside_archive(now))
+                .values(archive_at=deadline)
                 .execution_options(synchronize_session=False)
             )
-    return body
+        return BoardSettings.model_validate(prefs)
 
 
 def outside_archive(now: datetime):
@@ -64,7 +73,7 @@ def stats(db: SessionDep, day: Today, now: Now) -> Stats:
             count.filter(outside_archive(now)),
             count.filter(outside_archive(now), Task.due_date == day, Task.status != Status.DONE),
             count.filter(outside_archive(now), Task.due_date < day, Task.status != Status.DONE),
-            count.filter(Task.archive_at > now),
+            count.filter(Task.status == Status.DONE, outside_archive(now)),
             count.filter(Task.archive_at <= now),
             func.min(Task.archive_at).filter(Task.archive_at > now),
         ).select_from(Task)
@@ -215,14 +224,14 @@ def apply_fields(db: Session, task: Task, body: TaskPatch | TaskCreate, now: dat
     if status and status != task.status:
         if status == Status.DONE:
             prefs = db.get(Preferences, 1, with_for_update={"read": True})
-            task.complete(now, prefs.archive_days)
+            task.complete(now, prefs.archive_delay)
         else:
             task.reopen(status)
     if archived is True and not task.archived(now):
         task.archive_at = now
     elif archived is False and task.archived(now):
         prefs = db.get(Preferences, 1, with_for_update={"read": True})
-        task.restore(now, prefs.archive_days)
+        task.restore(now, prefs.archive_delay)
     for name, value in fields.items():
         setattr(task, name, value)
 

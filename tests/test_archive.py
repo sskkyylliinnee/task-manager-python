@@ -47,12 +47,16 @@ def test_archive_boundary_and_restore(client, clock):
 
 
 def test_settings_and_pending_tasks(client, clock):
-    assert client.get("/api/settings").json() == {"theme": "light", "archive_days": 1}
+    assert client.get("/api/settings").json() == {
+        "theme": "light",
+        "archive_days": 1,
+        "auto_archive": True,
+    }
     url = client.post("/api/tasks", json={"title": "Тест"}).headers["Location"]
     clock(days=2)
     client.patch(url, json={"status": "done"})
     clock(hours=12)
-    settings = {"theme": "dark", "archive_days": 3}
+    settings = {"theme": "dark", "archive_days": 3, "auto_archive": True}
     assert client.put("/api/settings", json=settings).json() == settings
     assert client.get("/api/settings").json() == settings
     assert client.get("/api/stats").json()["next_archive_in"] == 60 * 3600
@@ -70,12 +74,59 @@ def test_bad_archive_setting(client, days):
     assert (
         client.put("/api/settings", json={"theme": "dark", "archive_days": days}).status_code == 422
     )
-    assert client.get("/api/settings").json() == {"theme": "light", "archive_days": 1}
+    assert client.get("/api/settings").json() == {
+        "theme": "light",
+        "archive_days": 1,
+        "auto_archive": True,
+    }
 
 
 def test_bad_theme(client):
     assert client.put("/api/settings", json={"theme": "pink", "archive_days": 1}).status_code == 422
     assert client.get("/api/tasks?scope=other").status_code == 422
+
+
+def test_disable_auto_archive_and_restart_countdown(client, clock):
+    task = {"title": "Сделано", "status": "done"}
+    archived = client.post("/api/tasks", json=task).headers["Location"]
+    clock(days=2)
+    active = client.post("/api/tasks", json=task).headers["Location"]
+    clock(hours=5)
+    settings = {"theme": "dark", "archive_days": 1, "auto_archive": False}
+    assert client.put("/api/settings", json=settings).json() == settings
+    assert client.get(active).json()["archive_at"] is None
+    assert client.get(archived).json()["archived"]
+    new = client.post("/api/tasks", json=task).json()
+    assert new["archive_at"] is None and new["completed_at"]
+    clock(days=400)
+    assert not client.put("/api/settings", json={"theme": "light", "archive_days": 3}).json()[
+        "auto_archive"
+    ]
+    stats = client.get("/api/stats").json()
+    assert stats["total"] == stats["done"] == 2
+    assert stats["next_archive_in"] is None and stats["archived"] == 1
+    client.put("/api/settings", json=dict(settings, auto_archive=True, archive_days=3))
+    assert client.get("/api/stats").json()["next_archive_in"] == 3 * 86400
+    clock(hours=2)
+    client.put("/api/settings", json=dict(settings, auto_archive=True))
+    assert client.get("/api/stats").json()["next_archive_in"] == 22 * 3600
+    clock(hours=22)
+    assert client.get("/api/stats").json()["archived"] == 3
+
+
+@pytest.mark.parametrize("status", ["todo", "doing", "done"])
+def test_manual_only(client, clock, status):
+    prefs = {"theme": "light", "auto_archive": False, "archive_days": 2}
+    client.put("/api/settings", json=prefs)
+    url = client.post("/api/tasks", json={"title": "Задача", "status": status}).headers["Location"]
+    assert client.patch(url, json={"archived": True}).json()["archived"]
+    clock(days=30)
+    task = client.patch(url, json={"archived": False}).json()
+    assert task["status"] == status and task["archive_at"] is None
+    clock(days=30)
+    assert not client.get(url).json()["archived"]
+    assert client.get("/api/settings").json() == prefs
+    assert client.put("/api/settings", json=dict(prefs, auto_archive="false")).status_code == 422
 
 
 @pytest.mark.parametrize("status", ["todo", "doing", "done"])

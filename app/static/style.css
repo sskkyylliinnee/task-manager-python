@@ -1045,9 +1045,7 @@ footer {
   outline-offset: 3px;
 }
 .archive-option {
-  border-top: 1px solid var(--line);
-  margin: 24px 0 12px;
-  padding-top: 20px;
+  margin: 14px 0 8px;
   justify-content: space-between;
   flex-wrap: wrap;
 }
@@ -1213,12 +1211,30 @@ footer {
   }
 }
 
-#desktop-options {
+#desktop-options,
+.about,
+form .archive-toggle {
   margin-top: 20px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
-#desktop-options .login-option,
+.about h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.about p {
+  margin-top: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.about a {
+  display: inline;
+  color: var(--accent);
+}
+.about a:hover {
+  text-decoration: underline;
+}
+form .switch-row,
 .update-actions {
   display: flex;
   align-items: center;
@@ -1226,12 +1242,16 @@ footer {
   flex-wrap: wrap;
   gap: 10px;
 }
-#desktop-options .login-option {
-  margin: 0;
+form .switch-row {
+  flex-wrap: nowrap;
   font-size: 14px;
   cursor: pointer;
 }
-#login-start {
+form .archive-toggle {
+  margin-bottom: 8px;
+}
+.switch-row input {
+  flex-shrink: 0;
   appearance: none;
   cursor: pointer;
   position: relative;
@@ -1243,7 +1263,7 @@ footer {
   border-radius: 20px;
   background: var(--muted);
 }
-#login-start::after {
+.switch-row input::after {
   content: "";
   position: absolute;
   inset: 3px auto auto 3px;
@@ -1253,13 +1273,13 @@ footer {
   background: white;
   transition: transform 0.15s;
 }
-#login-start:checked {
+.switch-row input:checked {
   background: var(--button);
 }
-#login-start:checked::after {
+.switch-row input:checked::after {
   transform: translateX(17px);
 }
-#login-start:disabled {
+.switch-row input:disabled {
   opacity: 0.55;
 }
 .update-actions {
@@ -1286,4 +1306,36 @@ footer {
 }
 #update-dialog .primary {
   white-space: normal;
+}
+#update-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#update-percent {
+  min-width: 4ch;
+  text-align: right;
+}
+#update-bar {
+  flex: 1;
+  min-width: 0;
+  height: 9px;
+  appearance: none;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--track);
+}
+#update-bar::-webkit-progress-bar {
+  background: var(--track);
+}
+#update-bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 6px;
+  transition: width 0.15s ease;
 }
