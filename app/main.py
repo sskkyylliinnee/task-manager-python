@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app import __version__
 from app.api import router
 from app.config import settings
 from app.db import SessionDep, get_engine
@@ -19,7 +20,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 get_engine()
-app = FastAPI(title="Планер", version="0.1")
+app = FastAPI(title="Планер", version=__version__)
 app.include_router(router)
 web = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=web), name="static")

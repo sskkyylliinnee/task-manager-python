@@ -44,7 +44,10 @@ def test_zero_series_and_legacy_prefix(monkeypatch):
     assert "после 8.3" in notes and "Planner.exe" in notes
     existing = [published("build-16-1", title, notes), *old]
     assert not plan(entries, existing)[1]
-    assert plan(read_changes("## 0.2 — Далее\n- Изменения\n" + history), existing)[1]
+    future = read_changes("## 0.2 — Далее\n- Изменения\n" + history)
+    assert plan(future, existing)[1]
+    assert "PlannerSetup.exe" not in notes
+    assert "PlannerSetup.exe" in description(future, "0.2", "build-17-1")[1]
     with pytest.raises(ValueError):
         read_changes("## 9.1 — Далее\n- Ошибка\n" + history)
 
@@ -64,3 +67,19 @@ def test_updater_keeps_original_asset_url():
     update = newer_release(item, {"tag": "build-8-1"})
     assert update.version == "8.3" and update.tag == "build-13-1" and update.url == url
     assert newer_release(item, {"tag": "build-13-1"}) is None
+
+
+def test_installer_is_not_an_in_app_update():
+    item = published("build-17-1", "Планер 0.2 — Установщик")
+    item["assets"] = [
+        {
+            "name": name,
+            "browser_download_url": f"https://github.com/sskkyylliinnee/task-manager-python/releases/download/build-17-1/{name}",
+            "size": 1,
+            "digest": "sha256:" + "0" * 64,
+        }
+        for name in ("PlannerSetup.exe", "Planner.exe")
+    ]
+    update = newer_release(item, {"tag": "build-16-1", "version": "0.1"})
+    assert update.version == "0.2" and update.url.endswith("/Planner.exe")
+    assert not newer_release(item, {"tag": "build-17-1"})

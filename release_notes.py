@@ -47,6 +47,8 @@ def description(entries, version, tag):
     files = "Docker-образ для Linux x64"
     if release_order(version) >= release_order("7.1"):
         files = "`Planner.exe` для Windows x64 и " + files
+    if release_order(version) >= release_order("0.2"):
+        files = "Установщик `PlannerSetup.exe`, " + files
     repo = os.environ["GITHUB_REPOSITORY"]
     link = f"https://github.com/{repo}/blob/{tag}/README.md"
     footer = files + "." if version == "1.1" else f"{files}. [Инструкция по запуску]({link})"
@@ -114,6 +116,7 @@ if __name__ == "__main__":
                 "create",
                 tag,
                 "planner-image.tar.gz",
+                "PlannerSetup.exe",
                 "Planner.exe",
                 "--target",
                 os.environ["GITHUB_SHA"],

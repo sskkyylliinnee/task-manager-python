@@ -76,11 +76,16 @@ jobs:
               ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 }
             exit 1
           }
-      - run: Rename-Item -LiteralPath 'dist/Планер.exe' -NewName 'Planner.exe'
+      - name: Build Windows installer with the Microsoft WebView2 bootstrapper
+        run: .\build_installer.ps1
+      - name: Test installation, startup options and uninstall
+        run: .\installer\test_setup.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: planner-windows
-          path: dist/Planner.exe
+          path: |
+            dist/Planner.exe
+            dist/PlannerSetup.exe
           if-no-files-found: error
           compression-level: 0
 

@@ -1,4 +1,4 @@
-"""Сборка самостоятельного Планер.exe из корня репозитория на Windows x64."""
+"""Сборка самостоятельного Planner.exe из корня репозитория на Windows x64."""
 
 import hashlib
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 import requests
 from PIL import Image, ImageDraw
 
+from app import __version__
 from planner_desktop import PG_SHA256, PG_URL, PROJECT
 
 
@@ -37,7 +38,9 @@ def build():
     if os.getenv("GITHUB_RUN_NUMBER") and os.getenv("GITHUB_RUN_ATTEMPT"):
         tag = f"build-{os.environ['GITHUB_RUN_NUMBER']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     metadata = folder / "build.json"
-    version = os.getenv("PLANNER_RELEASE_VERSION") if tag else None
+    version = os.getenv("PLANNER_RELEASE_VERSION", __version__)
+    if version != __version__:
+        raise SystemExit("Номер выпуска в CHANGELOG.md и app/__init__.py должен совпадать.")
     metadata.write_text(
         json.dumps({"tag": tag, "version": version, "built_at": time.time()}), encoding="utf-8"
     )
@@ -64,7 +67,7 @@ def build():
         "--windowed",
         "--noupx",
         "--name",
-        "Планер",
+        "Planner",
         "--icon",
         str(icon),
         "--specpath",
