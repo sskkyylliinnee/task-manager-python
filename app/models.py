@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta
 from enum import StrEnum
+from uuid import UUID
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -49,6 +50,8 @@ class Preferences(Base):
     theme: Mapped[str] = mapped_column(String(5), server_default="light")
     archive_days: Mapped[int] = mapped_column(server_default="1")
     auto_archive: Mapped[bool] = mapped_column(server_default=text("true"))
+    check_updates: Mapped[bool] = mapped_column(server_default=text("true"))
+    seen_version: Mapped[str] = mapped_column(String(32), server_default="0.2")
 
     @property
     def archive_delay(self) -> int | None:
@@ -74,6 +77,7 @@ class Task(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    transfer_id: Mapped[UUID] = mapped_column(unique=True, server_default=text("gen_random_uuid()"))
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(String(3000), server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

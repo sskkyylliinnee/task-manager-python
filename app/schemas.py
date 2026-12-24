@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -38,6 +39,7 @@ class BoardSettings(Input):
     theme: Literal["light", "dark"]
     archive_days: int = Field(strict=True, ge=1, le=365)
     auto_archive: bool = Field(default=True, strict=True)
+    check_updates: bool = Field(default=True, strict=True)
 
 
 class ProjectCreate(Input):
@@ -94,6 +96,8 @@ class TaskPatch(Input):
 class TaskOut(TaskCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    transfer_id: UUID
+    restored_at: datetime | None
     created_at: datetime
     completed_at: datetime | None
     archive_at: datetime | None
@@ -107,6 +111,8 @@ class TaskOut(TaskCreate):
         return cls(
             **{k: getattr(task, k) for k in TaskCreate.model_fields},
             id=task.id,
+            transfer_id=task.transfer_id,
+            restored_at=task.restored_at.astimezone(UTC) if task.restored_at else None,
             created_at=task.created_at.astimezone(UTC),
             completed_at=task.completed_at.astimezone(UTC) if task.completed_at else None,
             archive_at=task.archive_at.astimezone(UTC) if task.archive_at else None,

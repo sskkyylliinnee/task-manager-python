@@ -7,6 +7,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, inspect
 from sqlalchemy.orm import Session
 
+from app import __version__
 from app.calendar import utc_now
 from app.db import get_engine
 from app.models import Preferences, Task
@@ -23,7 +24,9 @@ def initialize(connection: Connection) -> None:
     if first_launch:
         with Session(connection) as db, db.begin():
             task = Task(title="Скачать Планер", description=REPOSITORY_URL)
-            task.complete(utc_now(), db.get(Preferences, 1).archive_delay)
+            prefs = db.get(Preferences, 1)
+            prefs.seen_version = __version__
+            task.complete(utc_now(), prefs.archive_delay)
             db.add(task)
 
 

@@ -51,12 +51,13 @@ def test_settings_and_pending_tasks(client, clock):
         "theme": "light",
         "archive_days": 1,
         "auto_archive": True,
+        "check_updates": True,
     }
     url = client.post("/api/tasks", json={"title": "Тест"}).headers["Location"]
     clock(days=2)
     client.patch(url, json={"status": "done"})
     clock(hours=12)
-    settings = {"theme": "dark", "archive_days": 3, "auto_archive": True}
+    settings = {"theme": "dark", "archive_days": 3, "auto_archive": True, "check_updates": True}
     assert client.put("/api/settings", json=settings).json() == settings
     assert client.get("/api/settings").json() == settings
     assert client.get("/api/stats").json()["next_archive_in"] == 60 * 3600
@@ -78,6 +79,7 @@ def test_bad_archive_setting(client, days):
         "theme": "light",
         "archive_days": 1,
         "auto_archive": True,
+        "check_updates": True,
     }
 
 
@@ -92,7 +94,7 @@ def test_disable_auto_archive_and_restart_countdown(client, clock):
     clock(days=2)
     active = client.post("/api/tasks", json=task).headers["Location"]
     clock(hours=5)
-    settings = {"theme": "dark", "archive_days": 1, "auto_archive": False}
+    settings = {"theme": "dark", "archive_days": 1, "auto_archive": False, "check_updates": True}
     assert client.put("/api/settings", json=settings).json() == settings
     assert client.get(active).json()["archive_at"] is None
     assert client.get(archived).json()["archived"]
@@ -116,7 +118,7 @@ def test_disable_auto_archive_and_restart_countdown(client, clock):
 
 @pytest.mark.parametrize("status", ["todo", "doing", "done"])
 def test_manual_only(client, clock, status):
-    prefs = {"theme": "light", "auto_archive": False, "archive_days": 2}
+    prefs = {"theme": "light", "auto_archive": False, "archive_days": 2, "check_updates": True}
     client.put("/api/settings", json=prefs)
     url = client.post("/api/tasks", json={"title": "Задача", "status": status}).headers["Location"]
     assert client.patch(url, json={"archived": True}).json()["archived"]

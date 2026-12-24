@@ -14,9 +14,9 @@ RELEASES = "repos/{owner}/{repo}/releases"
 
 
 def release_order(version):
-    major, minor = map(int, version.split("."))
+    major, minor, *patch = map(int, version.split("."))
     # Серия 0.x идёт после всех исторических бета-версий.
-    return major == 0, major, minor
+    return major == 0, major, minor, patch[0] if patch else 0
 
 
 def read_changes(text):
@@ -26,7 +26,11 @@ def read_changes(text):
         heading = heading.removeprefix("Бета ")
         version, separator, title = heading.partition(" — ")
         beta = version in LEGACY.values()
-        if not ((beta or re.fullmatch(r"0\.[1-9]\d*", version)) and separator and title.strip()):
+        if not (
+            (beta or re.fullmatch(r"0\.[1-9]\d*(?:\.[1-9]\d*)?", version))
+            and separator
+            and title.strip()
+        ):
             raise ValueError(f"Проверьте заголовок выпуска {heading}")
         if not notes.strip().startswith("- "):
             raise ValueError(f"Добавьте список изменений для {version}")
@@ -62,7 +66,7 @@ def plan(entries, releases):
         if item["draft"] or item["prerelease"]:
             continue
         tag = item["tag_name"]
-        match = re.match(r"(?:Бета · )?Планер (\d+\.\d+) — ", item["name"] or "")
+        match = re.match(r"(?:Бета · )?Планер (\d+\.\d+(?:\.\d+)?) — ", item["name"] or "")
         version = LEGACY.get(tag) or (match and match[1])
         if version not in entries or version in published:
             raise ValueError(f"Проверьте версию релиза {tag} в CHANGELOG.md")

@@ -39,6 +39,8 @@ def save_settings(body: BoardSettings, db: SessionDep, now: Now) -> BoardSetting
     with db.begin():
         prefs = db.get(Preferences, 1, with_for_update=True)
         prefs.theme = body.theme
+        if "check_updates" in body.model_fields_set:
+            prefs.check_updates = body.check_updates
         previous = prefs.archive_delay
         prefs.archive_days = body.archive_days
         if "auto_archive" in body.model_fields_set:

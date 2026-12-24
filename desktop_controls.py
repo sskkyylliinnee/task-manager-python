@@ -80,7 +80,7 @@ def newer_release(data: dict, installed: dict) -> Release | None:
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
         ):
             raise ValueError("Некорректные данные обновления")
-        match = re.match(r"Планер (\d+\.\d+) — ", data.get("name") or "")
+        match = re.match(r"Планер (\d+\.\d+(?:\.\d+)?) — ", data.get("name") or "")
         return Release(tag, expected, asset["size"], digest[7:], match[1] if match else None)
     raise ValueError("В выпуске нет Planner.exe")
 
@@ -177,6 +177,32 @@ class DesktopControls:
                 raise ValueError("Ожидается переключатель")
             return autostart(self.exe, enabled)
 
+        def save_tasks():
+            import webview
+
+            from app.export import atomic_write
+
+            trusted()
+            paths = window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                save_filename=f"planner-{datetime.now():%Y-%m-%d}.json",
+                file_types=("JSON (*.json)",),
+            )
+            if not paths:
+                return None
+            trusted()
+            target = Path(paths[0])
+            if target.suffix.lower() != ".json":
+                raise ValueError("Выберите файл JSON")
+            with requests.Session() as client:
+                client.trust_env = False
+                response = client.get(url + "api/transfer", timeout=60, allow_redirects=False)
+                response.raise_for_status()
+                rows = response.json()
+            with atomic_write(target) as output:
+                json.dump(rows, output, ensure_ascii=False, indent=2)
+            return len(rows)
+
         def check_updates():
             trusted()
             with self.lock:
@@ -209,7 +235,7 @@ class DesktopControls:
                 self.pending = (folder, release)
                 window.destroy()
 
-        window.expose(desktop_settings, set_autostart, check_updates, install_update)
+        window.expose(desktop_settings, set_autostart, check_updates, install_update, save_tasks)
 
     def restart_if_ready(self):
         if self.pending:

@@ -8,7 +8,8 @@ $build = Join-Path $PSScriptRoot 'build'
 $dist = Join-Path $PSScriptRoot 'dist'
 $app = Get-Item -LiteralPath (Join-Path $dist 'Planner.exe')
 $version = (Get-Content -Raw -LiteralPath (Join-Path $build 'build.json') | ConvertFrom-Json).version
-if ($version -notmatch '^0\.[1-9][0-9]*$') { throw 'Invalid build version' }
+if ($version -notmatch '^0\.[1-9][0-9]*(\.[1-9][0-9]*)?$') { throw 'Invalid build version' }
+$fileVersion = ($version + '.0.0').Split('.')[0..3] -join '.'
 
 if (!$Compiler) {
     $tools = Join-Path $build 'inno-6.7.4'
@@ -41,6 +42,6 @@ Write-Host "Building Planner $version from $($app.Name) with Microsoft WebView2 
 $script = Join-Path $build 'Planner.iss'
 $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'installer\Planner.iss'))
 [IO.File]::WriteAllText($script, $source, [Text.UTF8Encoding]::new($true))
-& $Compiler /Qp "/DPlannerVersion=$version" "/DBootstrapperHash=$hash" $script
+& $Compiler /Qp "/DPlannerVersion=$version" "/DFileVersion=$fileVersion" "/DBootstrapperHash=$hash" $script
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 Get-FileHash -LiteralPath (Join-Path $dist 'PlannerSetup.exe') -Algorithm SHA256

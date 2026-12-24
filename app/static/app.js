@@ -2,6 +2,9 @@
 
 const $ = (id) => document.getElementById(id);
 const icons = {
+  history: "M3 5v6h6 M3.2 11A9 9 0 1 1 5 18 M12 7v5l3 2",
+  download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",
+  upload: "M12 15V3m-5 5 5-5 5 5 M4 15v5h16v-5",
   archive: "M3 4h18v5H3z M5 9v11h14V9 M10 13h4",
   settings:
     "M3 7h3m4 0h11 M3 17h11m4 0h3 M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
@@ -594,12 +597,15 @@ $("settings").onclick = async () => {
     form.elements.theme.value = prefs.theme;
     $("archive-days").value = prefs.archive_days;
     $("auto-archive").checked = prefs.auto_archive;
+    $("auto-check").checked = prefs.check_updates;
+    $("transfer-result").textContent = "";
     showArchiveOptions();
     updateUnit();
     form.querySelector(".error").textContent = "";
     $("side").classList.remove("open");
     if (desktopApi) await loadDesktopSettings();
     $("preferences").showModal();
+    $("preferences").scrollTop = 0;
   } catch (error) {
     report(error);
   }
@@ -610,6 +616,7 @@ $("settings-form").onchange = (e) => {
 $("preferences").onclose = () => applyTheme(state.preferences.theme);
 handleForm("settings-form", async (fields) => {
   fields.auto_archive = $("auto-archive").checked;
+  if (desktopApi) fields.check_updates = $("auto-check").checked;
   fields.archive_days = fields.auto_archive ? Number(fields.archive_days) : state.preferences.archive_days;
   await saveAutostart();
   setPreferences(await request("settings", "PUT", fields));
@@ -619,17 +626,119 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.preferences && !document.querySelector("dialog[open]")) refresh();
 });
 
+let releases;
+function showHistory(onlyNew) {
+  $("side").classList.remove("open");
+  $("history-heading").textContent = onlyNew ? "Что нового в Планере" : "История обновлений";
+  $("all-versions").hidden = !onlyNew;
+  const entries = onlyNew ? releases.entries.slice(0, releases.unseen) : releases.entries;
+  $("versions").replaceChildren(...entries.map((entry) => {
+    const section = el("section", "release");
+    const title = el("h3", "");
+    title.append(el("span", "version", entry.version), entry.title);
+    const list = el("ul", "");
+    for (const change of entry.changes) list.append(el("li", "", change));
+    section.append(title, list);
+    return section;
+  }));
+  if (!$("history-dialog").open) $("history-dialog").showModal();
+  $("versions").scrollTop = 0;
+  if (releases.unseen) {
+    request("updates/seen", "POST").then(() => { releases.unseen = 0; })
+      .catch(() => toast("Не удалось сохранить отметку о просмотре"));
+  }
+}
+$("history").onclick = $("all-versions").onclick = async () => {
+  try {
+    releases ??= await request("updates");
+    showHistory(false);
+  } catch (error) { report(error); }
+};
+
+function transferResult(message, failed = false) {
+  $("transfer-result").classList.toggle("error", failed);
+  $("transfer-result").textContent = message;
+}
+$("export-tasks").onclick = async () => {
+  $("export-tasks").disabled = true;
+  transferResult("");
+  try {
+    if (desktopApi) {
+      const count = await desktopApi.save_tasks();
+      if (count !== null) transferResult("Файл сохранён. Задач в файле — " + count + ".");
+    } else {
+      const response = await fetch("/api/transfer");
+      if (!response.ok) throw new Error();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "planner-" + state.today + ".json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      transferResult("Файл JSON подготовлен для скачивания.");
+    }
+  } catch {
+    transferResult("Не удалось сохранить JSON. Проверьте папку и повторите попытку.", true);
+  } finally { $("export-tasks").disabled = false; }
+};
+let importRows = null;
+$("choose-json").onclick = () => $("import-file").click();
+$("import-file").onchange = async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = "";
+  transferResult("");
+  try {
+    const rows = JSON.parse(await file.text());
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row.title !== "string"))
+      throw new Error();
+    if (!rows.length) return transferResult("В этом файле нет задач.");
+    if (!$("preferences").open) return;
+    importRows = rows;
+    $("import-summary").textContent = "Файл «" + file.name + "». Задач — " + rows.length +
+      ", из них в архиве — " + rows.filter(row => row.archived).length + ".";
+    $("import-error").textContent = "";
+    $("import-dialog").showModal();
+  } catch {
+    transferResult("Выберите файл JSON с задачами, экспортированный из Планера.", true);
+  }
+};
+$("import-dialog").onclose = () => { importRows = null; };
+$("import-dialog").oncancel = event => {
+  if ($("confirm-import").disabled) event.preventDefault();
+};
+$("confirm-import").onclick = async () => {
+  const actions = $("import-dialog").querySelectorAll("button");
+  actions.forEach(btn => (btn.disabled = true));
+  try {
+    const result = await request("transfer", "POST", importRows);
+    $("import-dialog").close();
+    transferResult("Добавлено задач — " + result.added + ", пропущено — " +
+      result.skipped + ". Новых проектов — " + result.projects + ".");
+  } catch (error) {
+    $("import-error").textContent = "Импорт не завершён. " + error.message;
+    return;
+  } finally { actions.forEach(btn => (btn.disabled = false)); }
+  try {
+    await loadProjects();
+    await refresh();
+  } catch (error) { report(error); }
+};
+
 async function init() {
   try {
     setPreferences(await request("settings"));
     await loadProjects();
     await refresh();
+    releases = await request("updates");
+    if (releases.unseen && !document.querySelector("dialog[open]")) showHistory(true);
+    startupReady = true;
+    checkOnStartup();
   } catch (error) {
     report(error);
   }
 }
-init();
-
+let startupReady = false;
+let startupChecked = false;
 let desktopApi = null;
 let loginEnabled = null;
 let checking = false;
@@ -637,7 +746,7 @@ let installing = false;
 let offeredBuild = null;
 
 function buildLabel(tag) {
-  if (/^\d+\.\d+$/.test(tag)) return "Версия " + tag;
+  if (/^\d+\.\d+(?:\.\d+)?$/.test(tag)) return "Версия " + tag;
   return tag.startsWith("build-") ? "Сборка " + tag.slice(6).replace("-", ".") : tag;
 }
 async function loadDesktopSettings() {
@@ -727,11 +836,17 @@ $("install-update").onclick = async () => {
   }
 };
 
+function checkOnStartup() {
+  if (!desktopApi || !startupReady || startupChecked) return;
+  startupChecked = true;
+  if (state.preferences.check_updates) checkUpdates(false);
+}
 function connectDesktop() {
   const api = window.pywebview?.api;
   if (desktopApi || !api?.check_updates) return;
   desktopApi = api;
-  checkUpdates(false);
+  checkOnStartup();
 }
 window.addEventListener("pywebviewready", connectDesktop);
 connectDesktop();
+init();

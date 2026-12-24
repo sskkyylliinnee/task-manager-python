@@ -13,6 +13,8 @@ from app import __version__
 from app.api import router
 from app.config import settings
 from app.db import SessionDep, get_engine
+from app.transfer import router as transfer_router
+from app.updates import router as updates_router
 
 logging.basicConfig(
     level=settings().log_level,
@@ -22,6 +24,8 @@ logging.basicConfig(
 get_engine()
 app = FastAPI(title="Планер", version=__version__)
 app.include_router(router)
+app.include_router(transfer_router)
+app.include_router(updates_router)
 web = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=web), name="static")
 
@@ -35,7 +39,7 @@ def home() -> FileResponse:
 def health(db: SessionDep) -> dict[str, str]:
     db.execute(
         text(
-            "SELECT tasks.restored_at, preferences.archive_days, preferences.auto_archive "
+            "SELECT tasks.transfer_id, preferences.check_updates, preferences.seen_version "
             "FROM tasks CROSS JOIN preferences LIMIT 0"
         )
     )

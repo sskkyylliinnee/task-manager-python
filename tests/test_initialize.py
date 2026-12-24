@@ -3,8 +3,9 @@ from datetime import timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import __version__
 from app.initialize import initialize
-from app.models import Project, Status, Task
+from app.models import Preferences, Project, Status, Task
 
 
 def test_new_board_has_only_one_completed_task(connection):
@@ -14,6 +15,7 @@ def test_new_board_has_only_one_completed_task(connection):
     initialize(connection)
     with Session(connection) as db:
         assert db.scalar(select(Project.id)) is None
+        assert db.get(Preferences, 1).seen_version == __version__
         task = db.scalars(select(Task)).one()
         assert task.title == "Скачать Планер"
         assert task.description == "https://github.com/sskkyylliinnee/task-manager-python"

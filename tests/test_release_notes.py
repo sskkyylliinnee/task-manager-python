@@ -69,8 +69,9 @@ def test_updater_keeps_original_asset_url():
     assert newer_release(item, {"tag": "build-13-1"}) is None
 
 
-def test_installer_is_not_an_in_app_update():
-    item = published("build-17-1", "Планер 0.2 — Установщик")
+@pytest.mark.parametrize("version", ["0.2", "0.2.1"])
+def test_installer_is_not_an_in_app_update(version):
+    item = published("build-17-1", f"Планер {version} — Установщик")
     item["assets"] = [
         {
             "name": name,
@@ -81,5 +82,15 @@ def test_installer_is_not_an_in_app_update():
         for name in ("PlannerSetup.exe", "Planner.exe")
     ]
     update = newer_release(item, {"tag": "build-16-1", "version": "0.1"})
-    assert update.version == "0.2" and update.url.endswith("/Planner.exe")
+    assert update.version == version and update.url.endswith("/Planner.exe")
     assert not newer_release(item, {"tag": "build-17-1"})
+
+
+def test_patch_release(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "user/planner")
+    entries = read_changes("## 0.2.1 — Перенос\n- JSON\n## 0.2 — Установка\n- Папка")
+    old = published("build-19-1", *description(entries, "0.2", "build-19-1"))
+    assert plan(entries, [old]) == ([], True)
+    title, body = description(entries, "0.2.1", "build-20-1")
+    assert "после 0.2\n" in body
+    assert plan(entries, [published("build-20-1", title, body), old]) == ([], False)

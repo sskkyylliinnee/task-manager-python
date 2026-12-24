@@ -67,6 +67,7 @@
         <small id="summary"></small>
       </section>
       <button id="settings" class="doc" data-icon="settings">Настройки</button>
+      <button id="history" class="doc" data-icon="history">История обновлений</button>
       <a class="doc" href="/docs" target="_blank" rel="noopener" data-icon="book"
         >Документация API</a
       >
@@ -155,12 +156,26 @@
             <input id="login-start" type="checkbox" role="switch" />
           </label>
           <p class="hint" id="login-warning"></p>
+          <label class="switch-row">
+            Проверять обновления при запуске
+            <input id="auto-check" type="checkbox" role="switch" />
+          </label>
           <div class="update-actions">
             <span class="hint" id="desktop-version"></span>
             <button type="button" id="check-updates">Проверить обновления</button>
           </div>
           <p id="update-status" class="hint" role="status"></p>
         </div>
+        <section class="about" aria-labelledby="transfer-title">
+          <h3 id="transfer-title">Перенос задач</h3>
+          <p class="hint">В файл попадут все задачи, включая архив, и связанные с ними проекты.</p>
+          <div class="transfer-actions">
+            <button type="button" id="export-tasks" data-icon="download">Экспорт в JSON</button>
+            <button type="button" id="choose-json" data-icon="upload">Выбрать файл JSON</button>
+            <input id="import-file" type="file" accept=".json,application/json" hidden />
+          </div>
+          <p class="hint" id="transfer-result" role="status"></p>
+        </section>
         <section class="about" aria-labelledby="about-title">
           <h3 id="about-title">О приложении</h3>
           <p>Разработчик <a href="https://github.com/sskkyylliinnee" target="_blank" rel="noopener noreferrer">skyline</a></p>
@@ -173,6 +188,26 @@
           ><button class="primary">Сохранить</button>
         </footer>
       </form>
+    </dialog>
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <h2 id="import-title">Импорт задач</h2>
+      <p id="import-summary"></p>
+      <p class="hint">Планер добавит новые задачи и пропустит уже перенесённые. Проекты
+        с одинаковым названием объединятся. Цвета ваших проектов сохранятся.</p>
+      <p class="hint">Для выполненных задач на доске срок до архива начнётся заново по настройкам этого устройства.</p>
+      <p class="error" id="import-error" role="alert"></p>
+      <footer>
+        <button class="cancel" autofocus>Отмена</button>
+        <button id="confirm-import" class="primary">Импортировать</button>
+      </footer>
+    </dialog>
+    <dialog id="history-dialog" aria-labelledby="history-heading">
+      <h2 id="history-heading">История обновлений</h2>
+      <div id="versions"></div>
+      <footer>
+        <button id="all-versions">Вся история</button>
+        <button class="primary cancel" autofocus>Понятно</button>
+      </footer>
     </dialog>
     <dialog id="update-dialog" aria-labelledby="update-heading">
       <h2 id="update-heading">Доступно обновление</h2>
